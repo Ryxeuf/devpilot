@@ -20,3 +20,5 @@ Voir [la recette intermédiaire v0.1b](V0.1b.md). La publication du worker simul
 B05-A, B05-B, B05-C.1 et B05-C.2 : recettes locales rapportées conformes le 10 décembre 2026. B05-C.3 : relais Unix en lecture seule et laboratoire implémentés, tests et recette locale à exécuter. B05-C.4 : inférence et limites à réaliser. B05-D/G et B06 restent ouverts. Voir [B05-C](B05-C.md).
 
 B05-C.3 : recette fonctionnelle rapportée conforme, PR #1 fusionnée. B05-C.4a : inférence non streamée de laboratoire implémentée, recette à réaliser. B05-C.4b : streaming SSE et durcissement à réaliser avant OpenCode.
+
+Recette locale du 10/12/2026 : B05-C.3 et B05-C.4a validés fonctionnellement, 24/24 tests en 0,208 s. B05-C.4b SSE et durcissement restent ouverts.
