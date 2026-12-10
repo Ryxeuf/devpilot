@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "EXAMPLE-001",
+  "objective": "Illustration uniquement : corriger une règle économique selon une spécification approuvée.",
+  "context_paths": [
+    "src/economy.js",
+    "tests/test_economy.py"
+  ],
+  "allowed_paths": [
+    "src/economy.js",
+    "index.html"
+  ],
+  "acceptance_criteria": [
+    "Respecter les invariants de stock et de paiement.",
+    "Préserver les tests existants."
+  ],
+  "targeted_checks": [
+    "economy"
+  ],
+  "global_checks": [
+    "verify"
+  ],
+  "max_attempts": 3
+}
