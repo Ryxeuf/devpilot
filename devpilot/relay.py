@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 import socketserver
+import subprocess
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -63,16 +64,48 @@ class Gateway(BaseHTTPRequestHandler):
             conn.close()
         self.reply(200, result)
 
+    def do_POST(self):
+        if not self.server.inference_enabled or self.path != "/v1/chat/completions":
+            return self.deny()
+        from .inference import MAX_REQUEST, infer, validate_request
+        lengths = self.headers.get_all("Content-Length")
+        if (self.headers.get_all("Transfer-Encoding") or not lengths or len(lengths) != 1
+                or not lengths[0].isascii() or not lengths[0].isdigit() or len(lengths[0]) > 6
+                or self.headers.get_all("Content-Type") != ["application/json"]):
+            return self.reply(400, {"error": "invalid framing"})
+        size = int(lengths[0])
+        if not 1 <= size <= MAX_REQUEST:
+            return self.reply(413, {"error": "invalid size"})
+        try:
+            raw = self.rfile.read(size)
+            if len(raw) != size:
+                raise ValueError("incomplete body")
+            obj = validate_request(raw)
+        except (OSError, ValueError, UnicodeError):
+            return self.reply(400, {"error": "invalid request"})
+        if self.server.inference_used:
+            return self.reply(429, {"error": "lab quota exhausted"})
+        self.server.inference_used = True
+        try:
+            data = infer(obj, self.server.upstream_port)
+        except subprocess.TimeoutExpired:
+            return self.reply(504, {"error": "upstream timeout"})
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, subprocess.SubprocessError):
+            return self.reply(502, {"error": "invalid upstream"})
+        self.reply(200, data)
+
     def deny(self):
         self.reply(403, {"error": "method forbidden"})
 
-    do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = do_CONNECT = do_TRACE = deny
+    do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = do_CONNECT = do_TRACE = deny
 
 
 class GatewayServer(socketserver.UnixStreamServer):
     """Serial request handling; the upstream port is trusted host configuration."""
 
-    def __init__(self, path, upstream_port=11434):
+    def __init__(self, path, upstream_port=11434, *, inference_enabled=False):
+        self.inference_enabled = inference_enabled
+        self.inference_used = False
         self.upstream_port = upstream_port
         super().__init__(str(path), Gateway)
         os.chmod(path, 0o600)

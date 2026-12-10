@@ -20,13 +20,13 @@ def main():
     run.add_argument("--state-dir", required=True, type=Path)
     run.add_argument("--agent", choices=("simulated", "opencode"), default="simulated")
     lab = sub.add_parser("lab")
-    lab.add_argument("name", choices=("ollama",))
+    lab.add_argument("name", choices=("ollama", "inference"))
     args = parser.parse_args()
     if args.command == "lab":
         from .labs import ollama_lab
         import subprocess
         try:
-            return ollama_lab()
+            return ollama_lab(inference=args.name == "inference")
         except (OSError, subprocess.SubprocessError) as exc:
             print(f"Lab failed: {exc}", file=sys.stderr)
             return 1
