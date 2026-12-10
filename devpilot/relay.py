@@ -65,7 +65,7 @@ class Gateway(BaseHTTPRequestHandler):
         self.reply(200, result)
 
     def do_POST(self):
-        if not self.server.inference_enabled or self.path != "/v1/chat/completions":
+        if not (self.server.inference_enabled or self.server.streaming_enabled) or self.path != "/v1/chat/completions":
             return self.deny()
         from .inference import MAX_REQUEST, infer, validate_request
         lengths = self.headers.get_all("Content-Length")
@@ -80,9 +80,33 @@ class Gateway(BaseHTTPRequestHandler):
             raw = self.rfile.read(size)
             if len(raw) != size:
                 raise ValueError("incomplete body")
-            obj = validate_request(raw)
+            if self.server.streaming_enabled:
+                from .streaming import validate_stream_request
+                obj = validate_stream_request(raw)
+            else:
+                obj = validate_request(raw)
         except (OSError, ValueError, UnicodeError):
             return self.reply(400, {"error": "invalid request"})
+        if self.server.streaming_enabled:
+            from .streaming import stream
+            timeout = self.server.session.reserve(obj["max_tokens"])
+            if timeout is None:
+                return self.reply(429, {"error": "session budget exhausted"})
+            try:
+                wire, elapsed = stream(obj, self.server.upstream_port, timeout)
+            except subprocess.TimeoutExpired:
+                return self.reply(504, {"error": "upstream timeout"})
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                return self.reply(502, {"error": "invalid upstream stream"})
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(wire)))
+            self.send_header("X-DevPilot-Elapsed", str(elapsed))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(wire)
+            self.close_connection = True
+            return
         if self.server.inference_used:
             return self.reply(429, {"error": "lab quota exhausted"})
         self.server.inference_used = True
@@ -103,7 +127,13 @@ class Gateway(BaseHTTPRequestHandler):
 class GatewayServer(socketserver.UnixStreamServer):
     """Serial request handling; the upstream port is trusted host configuration."""
 
-    def __init__(self, path, upstream_port=11434, *, inference_enabled=False):
+    def __init__(self, path, upstream_port=11434, *, inference_enabled=False, streaming_enabled=False):
+        if inference_enabled and streaming_enabled:
+            raise ValueError("choose a single lab mode")
+        self.streaming_enabled = streaming_enabled
+        if streaming_enabled:
+            from .streaming import Session
+            self.session = Session()
         self.inference_enabled = inference_enabled
         self.inference_used = False
         self.upstream_port = upstream_port

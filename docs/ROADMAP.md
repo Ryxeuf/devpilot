@@ -22,3 +22,5 @@ B05-A, B05-B, B05-C.1 et B05-C.2 : recettes locales rapportées conformes le 10 
 B05-C.3 : recette fonctionnelle rapportée conforme, PR #1 fusionnée. B05-C.4a : inférence non streamée de laboratoire implémentée, recette à réaliser. B05-C.4b : streaming SSE et durcissement à réaliser avant OpenCode.
 
 Recette locale du 10/12/2026 : B05-C.3 et B05-C.4a validés fonctionnellement, 24/24 tests en 0,208 s. B05-C.4b SSE et durcissement restent ouverts.
+
+B05-C.4b1 : transport SSE tamponné et quotas de laboratoire implémentés, recette ouverte. B05-C.4b2 : streaming temps réel, outils structurés et durcissement restent à réaliser.
