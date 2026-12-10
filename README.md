@@ -23,3 +23,16 @@ python3 -m unittest discover -s tests -v
 ```
 
 Pas de dépendance Python externe pour ce premier socle.
+
+## Répétition locale v0.1b (Linux)
+
+Utiliser uniquement un dépôt et un environnement Git de confiance. Depuis DevPilot :
+
+~~~sh
+python3 -m devpilot run-once examples/ticket.json \
+  --repo "$HOME/Sites/archipel" \
+  --base "$(git -C "$HOME/Sites/archipel" rev-parse HEAD)" \
+  --state-dir "$HOME/.local/state/devpilot"
+~~~
+
+Le résultat simulated indique une répétition réussie, et non la réalisation du ticket. Aucun LLM ni check métier n'est lancé. Consulter le [détail v0.1b](docs/V0.1b.md) pour les journaux, les restrictions et le nettoyage manuel.
