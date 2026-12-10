@@ -1,0 +1,110 @@
+"""Local orchestration rehearsal; never execute ticket commands or a real LLM."""
+import fcntl
+import json
+import re
+import sqlite3
+import subprocess
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .ticket import validate
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def git(repo, *args):
+    result = subprocess.run(
+        ['git', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false',
+         '-c', 'submodule.recurse=false', '-C', str(repo), *args],
+        capture_output=True, text=True, timeout=60, check=True,
+    )
+    return result.stdout.strip()
+
+
+class SimulatedAgent:
+    """Deterministic no-op; proves orchestration, not ticket acceptance."""
+
+    def run(self, ticket, worktree):
+        return {'agent': 'simulated', 'changed': False, 'checks_executed': False}
+
+
+class OpenCodeAgent:
+    """Fail closed until OS isolation and independent validation are proven."""
+
+    def run(self, ticket, worktree):
+        raise ValueError('OpenCode execution is disabled pending isolation acceptance')
+
+
+def run_once(ticket, repo, base, state_dir, agent='simulated'):
+    """Run one approved ticket against a pinned local commit, retaining evidence."""
+    ticket = validate(ticket)
+    if agent != 'simulated':
+        raise ValueError('Only the simulated agent is enabled')
+    if not isinstance(base, str) or not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', base):
+        raise ValueError('Base must be a full Git commit SHA')
+    repo = Path(repo).resolve(strict=True)
+    state = Path(state_dir).resolve()
+    root = Path(git(repo, 'rev-parse', '--show-toplevel')).resolve()
+    if root != repo:
+        raise ValueError('Repository must be its worktree root')
+    if state == repo or state.is_relative_to(repo) or repo.is_relative_to(state):
+        raise ValueError('State directory and repository must be separate')
+    if git(repo, 'rev-parse', '--verify', base + '^{commit}') != base:
+        raise ValueError('Base does not identify a commit')
+    state.mkdir(parents=True, mode=0o700, exist_ok=True)
+    with (state / 'worker.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError('Another worker holds this state directory') from exc
+        with sqlite3.connect(state / 'runs.sqlite3') as db:
+            db.execute('''CREATE TABLE IF NOT EXISTS runs (
+                id TEXT PRIMARY KEY, ticket_id TEXT NOT NULL, ticket_json TEXT NOT NULL,
+                repo TEXT NOT NULL, base_sha TEXT NOT NULL, worktree TEXT NOT NULL,
+                status TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT,
+                error TEXT)''')
+            if db.execute("SELECT 1 FROM runs WHERE status = 'running' LIMIT 1").fetchone():
+                raise ValueError('Unreconciled run: inspect SQLite, logs and worktree before retrying')
+            run_id = uuid.uuid4().hex
+            run_dir = state / 'runs' / run_id
+            run_dir.mkdir(parents=True, mode=0o700)
+            worktree = run_dir / 'worktree'
+            db.execute('INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL)',
+                       (run_id, ticket['id'], json.dumps(ticket, sort_keys=True),
+                        str(repo), base, str(worktree), 'running', now()))
+            db.commit()
+
+            def event(name, **details):
+                with (run_dir / 'events.jsonl').open('a', encoding='utf-8') as stream:
+                    stream.write(json.dumps({'at': now(), 'event': name, **details}) + '\n')
+
+            def finish(status, error=None):
+                db.execute('UPDATE runs SET status=?, finished_at=?, error=? WHERE id=?',
+                           (status, now(), error, run_id))
+                db.commit()
+
+            try:
+                event('started', ticket_id=ticket['id'], base_sha=base, agent=agent)
+                git(repo, 'worktree', 'add', '--detach', '--', str(worktree), base)
+                event('worktree_created', path=str(worktree))
+                if git(worktree, 'rev-parse', 'HEAD') != base:
+                    raise RuntimeError('Worktree base mismatch')
+                if git(worktree, 'status', '--porcelain=v1', '--untracked-files=all'):
+                    raise RuntimeError('Worktree not clean before simulation')
+                result = SimulatedAgent().run(ticket, worktree)
+                event('agent_finished', **result)
+                if git(worktree, 'status', '--porcelain=v1', '--untracked-files=all'):
+                    raise RuntimeError('Unexpected changes during no-op simulation')
+                event('simulation_complete', acceptance_verified=False)
+                finish('simulated')
+                return {'run_id': run_id, 'status': 'simulated', 'worktree': str(worktree),
+                        'execution_enabled': False, 'acceptance_verified': False}
+            except Exception as exc:
+                # Record bounded diagnostics; never run issue-supplied commands.
+                error = str(exc)[:2000]
+                event('failed', error=error)
+                finish('failed', error)
+                raise RuntimeError(f'Run {run_id} failed: {error}') from exc

@@ -1,4 +1,4 @@
-"""Bootstrap CLI. No agent execution or publication."""
+"""DevPilot CLI. Real agent execution and publication remain disabled."""
 import argparse
 import json
 import shutil
@@ -6,12 +6,19 @@ import sys
 from pathlib import Path
 from .ticket import validate
 
+
 def main():
     parser = argparse.ArgumentParser(prog="devpilot")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("doctor")
     check = sub.add_parser("validate")
     check.add_argument("ticket", type=Path)
+    run = sub.add_parser("run-once", help="Rehearse one ticket using the no-op agent")
+    run.add_argument("ticket", type=Path)
+    run.add_argument("--repo", required=True, type=Path)
+    run.add_argument("--base", required=True)
+    run.add_argument("--state-dir", required=True, type=Path)
+    run.add_argument("--agent", choices=("simulated", "opencode"), default="simulated")
     args = parser.parse_args()
     if args.command == "doctor":
         tools = {name: shutil.which(name) for name in ("git", "opencode", "ollama", "gh")}
@@ -25,6 +32,17 @@ def main():
     except (OSError, ValueError) as exc:
         print(f"Invalid ticket: {exc}", file=sys.stderr)
         return 2
+    if args.command == "run-once":
+        from .worker import run_once
+        import sqlite3
+        import subprocess
+        try:
+            result = run_once(ticket, args.repo, args.base, args.state_dir, args.agent)
+        except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
+            print(f"Run blocked or failed: {exc}", file=sys.stderr)
+            return 1
+        print(json.dumps(result, indent=2))
+        return 0
     print(json.dumps({"id": ticket["id"], "status": "valid", "execution_enabled": False}))
     return 0
 
