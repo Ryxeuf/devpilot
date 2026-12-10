@@ -19,7 +19,17 @@ def main():
     run.add_argument("--base", required=True)
     run.add_argument("--state-dir", required=True, type=Path)
     run.add_argument("--agent", choices=("simulated", "opencode"), default="simulated")
+    lab = sub.add_parser("lab")
+    lab.add_argument("name", choices=("ollama",))
     args = parser.parse_args()
+    if args.command == "lab":
+        from .labs import ollama_lab
+        import subprocess
+        try:
+            return ollama_lab()
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"Lab failed: {exc}", file=sys.stderr)
+            return 1
     if args.command == "doctor":
         tools = {name: shutil.which(name) for name in ("git", "opencode", "ollama", "gh")}
         print(json.dumps({"python": sys.version.split()[0], "executables": tools,
