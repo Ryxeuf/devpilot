@@ -3,6 +3,7 @@ import difflib
 import hashlib
 import json
 import os
+import signal
 import shutil
 import stat
 import subprocess
@@ -34,9 +35,13 @@ def approved_path(name):
 
 def manifest(root, skip_git=False):
     """Reject links, special files, hardlinks and oversized trees; never follow links."""
+    if not stat.S_ISDIR(root.lstat().st_mode):
+        raise ValueError('workspace root is not a regular directory')
+    def walk_error(exc):
+        raise exc
     result={}
     total=0
-    for directory, dirs, files in os.walk(root,followlinks=False):
+    for directory, dirs, files in os.walk(root,followlinks=False,onerror=walk_error):
         for name in list(dirs)+files:
             p=Path(directory)/name
             rel=p.relative_to(root).as_posix()
@@ -150,12 +155,15 @@ def run_agent(workspace,evidence,ticket):
               "/usr/bin/python3","-c",boot,"edit",prompt]
         try:
             with (evidence/"agent-events.jsonl").open("wb") as out,(evidence/"stderr.log").open("wb") as err:
-                proc=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=out,stderr=err,close_fds=True)
+                proc=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=out,stderr=err,close_fds=True,start_new_session=True)
                 try:
                     code=proc.wait(timeout=620)
                 finally:
                     if proc.poll() is None:
-                        proc.kill()
+                        try:
+                            os.killpg(proc.pid,signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
                         proc.wait()
             raw=(evidence/"agent-events.jsonl").read_text(errors="replace")
             if code!=0 or not verify_task(raw,None,WRITE,{"edit","write"}):
@@ -166,7 +174,10 @@ def run_agent(workspace,evidence,ticket):
             server.server_close()
 
 
-def run_candidate(ticket,worktree):
+def run_candidate(ticket,worktree, *, validate_checks=False):
+    if validate_checks:
+        from .checks import approve
+        approve(ticket)
     evidence=worktree.parent
     before=manifest(worktree,skip_git=True)
     allowed=selection(ticket,before)
@@ -188,4 +199,7 @@ def run_candidate(ticket,worktree):
                 "requested_checks":ticket["targeted_checks"]+ticket["global_checks"]}
     (evidence/"validation.json").write_text(json.dumps(validation,indent=2)+"\n")
     (evidence/"report.md").write_text("# Candidate only\n\nDiff scope and applicability checked. No business checks executed. Human review required.\n")
+    if validate_checks:
+        from .checks import validate_fixture
+        return validate_fixture(ticket,worktree,workspace,validation)
     return validation
