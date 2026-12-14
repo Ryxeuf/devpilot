@@ -119,7 +119,7 @@ def candidate_diff(worktree,workspace,changed):
     return "".join(result)
 
 
-def run_agent(workspace,evidence,ticket,feedback=()):
+def run_agent(workspace,evidence,ticket,feedback=(),budget=None):
     executable=shutil.which("opencode")
     if not executable:
         raise ValueError("opencode not found")
@@ -134,7 +134,7 @@ def run_agent(workspace,evidence,ticket,feedback=()):
         relaydir=root/"relay"
         relaydir.mkdir(mode=0o700)
         server=GatewayServer(relaydir/"relay.sock",live_enabled=True,metrics_path=evidence/"metrics.jsonl",
-                             opencode_enabled=True,tool_policy=WRITE)
+                             opencode_enabled=True,tool_policy=WRITE,budget=budget)
         thread=threading.Thread(target=server.serve_forever,daemon=True)
         thread.start()
         prompt="Modify only these existing files: "+json.dumps(ticket["allowed_paths"])+". Do not execute commands. Task: "+ticket["objective"]+"\nAcceptance criteria: "+json.dumps(ticket["acceptance_criteria"],ensure_ascii=True)
@@ -159,7 +159,7 @@ def run_agent(workspace,evidence,ticket,feedback=()):
             with (evidence/"agent-events.jsonl").open("wb") as out,(evidence/"stderr.log").open("wb") as err:
                 proc=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=out,stderr=err,close_fds=True,start_new_session=True)
                 try:
-                    code=proc.wait(timeout=620)
+                    code=proc.wait(timeout=(budget.seconds+20 if budget else 620))
                 finally:
                     if proc.poll() is None:
                         try:
@@ -176,21 +176,22 @@ def run_agent(workspace,evidence,ticket,feedback=()):
             server.server_close()
 
 
-def run_candidate(ticket,worktree, *, validate_checks=False, evidence=None, feedback=()):
+def run_candidate(ticket,worktree, *, validate_checks=False, evidence=None, feedback=(), budget=None):
     if validate_checks:
         from .checks import approve
         approve(ticket)
     evidence=worktree.parent if evidence is None else evidence
     before=manifest(worktree,skip_git=True)
     from . import m2_profile
-    is_m2=ticket['id']==m2_profile.TICKET
+    from .profiles import is_m2 as selects_m2
+    is_m2=selects_m2(ticket)
     if is_m2 and not validate_checks:
         raise ValueError('M2 requires independent checks')
     projected=m2_profile.projection(before) if is_m2 else before
     allowed=selection(ticket,projected)
     workspace=evidence/"workspace"
     copy_workspace(worktree,workspace,projected)
-    run_agent(workspace,evidence,ticket,feedback)
+    run_agent(workspace,evidence,ticket,feedback,budget)
     after=manifest(workspace)
     changed=changes(projected,after,allowed)
     if manifest(worktree,skip_git=True)!=before:

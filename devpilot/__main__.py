@@ -21,10 +21,32 @@ def main():
     run.add_argument("--agent", choices=("simulated", "opencode"), default="simulated")
     run.add_argument("--allow-experimental", action="store_true", help="Opt in to candidate-only OpenCode; no business checks")
     run.add_argument("--validate-checks", action="store_true", help="Run the independent static fixture profile")
+    run.add_argument("--max-calls",type=int,default=8)
+    run.add_argument("--token-budget",type=int,default=8192)
+    run.add_argument("--session-seconds",type=int,default=600)
+    run.add_argument("--approved-base",help="Explicit locally reviewed SHA; M2 only")
+    listing=sub.add_parser("runs")
+    listing.add_argument("--state-dir",required=True,type=Path)
+    review=sub.add_parser("review")
+    review.add_argument("run_id")
+    review.add_argument("--state-dir",required=True,type=Path)
+    review.add_argument("--digest",required=True)
+    review.add_argument("--decision",required=True,choices=("approved","rejected"))
+    review.add_argument("--note",required=True)
     lab = sub.add_parser("lab")
     lab.add_argument("name", choices=("ollama", "inference", "streaming", "live", "opencode", "opencode-read", "opencode-edit"))
     lab.add_argument("--state-dir", type=Path, default=Path.home()/".local/state/devpilot/labs")
     args = parser.parse_args()
+    if args.command in ("runs","review"):
+        import sqlite3
+        from .review import list_runs,decide
+        try:
+            result=list_runs(args.state_dir) if args.command=="runs" else decide(args.state_dir,args.run_id,args.digest,args.decision,args.note)
+            print(json.dumps(result,indent=2))
+            return 0
+        except (OSError,ValueError,sqlite3.Error) as exc:
+            print(f"Review blocked: {exc}",file=sys.stderr)
+            return 1
     if args.command == "lab":
         from .labs import ollama_lab
         import subprocess
@@ -56,7 +78,9 @@ def main():
         import sqlite3
         import subprocess
         try:
-            result = run_once(ticket, args.repo, args.base, args.state_dir, args.agent, allow_experimental=args.allow_experimental, validate_checks=args.validate_checks)
+            from .budget import Budget
+            budget=Budget(args.max_calls,args.token_budget,args.session_seconds)
+            result = run_once(ticket, args.repo, args.base, args.state_dir, args.agent, allow_experimental=args.allow_experimental, validate_checks=args.validate_checks,budget=budget,approved_base=args.approved_base)
         except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
             print(f"Run blocked or failed: {exc}", file=sys.stderr)
             return 1

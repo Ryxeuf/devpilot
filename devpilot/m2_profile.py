@@ -22,7 +22,7 @@ TICKET="ARCHIPEL-B03-001"
 
 def approved(ticket):
     ids=list(dict.fromkeys(ticket["targeted_checks"]+ticket["global_checks"]))
-    if ticket["id"]!=TICKET or set(ticket["allowed_paths"])!={TARGET,TRACE} or set(ids)!=IDS:
+    if (ticket.get("profile")!="archipel-m2" and ticket["id"]!=TICKET) or set(ticket["allowed_paths"])!={TARGET,TRACE} or set(ids)!=IDS:
         raise ValueError("unapproved M2 pilot profile")
     return ids
 
