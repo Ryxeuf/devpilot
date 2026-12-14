@@ -50,6 +50,9 @@ def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experime
         approve(ticket)
     if not isinstance(base, str) or not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', base):
         raise ValueError('Base must be a full Git commit SHA')
+    from . import m2_profile
+    if agent=='opencode' and ticket['id']==m2_profile.TICKET and (base!=m2_profile.BASE or not validate_checks):
+        raise ValueError('M2 pilot requires pinned approved base and checks')
     repo = Path(repo).resolve(strict=True)
     state = Path(state_dir).resolve()
     root = Path(git(repo, 'rev-parse', '--show-toplevel')).resolve()
