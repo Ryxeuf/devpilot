@@ -69,18 +69,31 @@ finally:
 print('M2 isolation preflight PASS')
 """
 # Read initial world from trusted spawn script, exercise navigation through its stdin API.
-GUARD="""import json,subprocess
+GUARD=r"""import copy,json,subprocess,math
 w=json.loads(subprocess.check_output(['node','test_spawn.cjs']))
 w['playerScene']=None
 w['ship']['target']=None
-packet=dict(world=w,seconds=0,phase=0,idle=0,command=dict(kind='course',x=1e308,y=1e308))
-r=json.loads(subprocess.check_output(['node','navigation.cjs'],input=json.dumps(packet)+'\\\\n',text=True))
-assert not r.get('error'),r
-assert r.get('reason') and r['world']['ship']['target'] is None,r
-print('M2 extreme coordinate guard PASS')
+limit=2**53-1
+def course(x,y,world=w):
+    packet=dict(world=copy.deepcopy(world),seconds=0,phase=0,idle=0,command=dict(kind='course',x=x,y=y))
+    r=json.loads(subprocess.check_output(['node','navigation.cjs'],input=json.dumps(packet)+'\n',text=True))
+    assert not r.get('error'),r
+    return r
+for x,y in [(limit+1,85),(-limit-1,85),(52,limit+1),(52,-limit-1),(1e308,1e308)]:
+    previous=copy.deepcopy(w)
+    previous['ship']['target']={'x':60,'y':85,'manual':True}
+    r=course(x,y,previous)
+    assert r.get('reason') and r['world']['ship']['target']==previous['ship']['target'],('extreme',x,y,r.get('reason'))
+for x,y in [(150.25,85.5),(-85.72,90.125),(52.5,85.25),(150,85),(limit,85),(-limit,85),(52,limit),(52,-limit)]:
+    r=course(x,y)
+    assert not r.get('reason'),('valid',x,y,r.get('reason'))
+    target=r['world']['ship']['target']
+    dx,dy=x-w['ship']['x'],y-w['ship']['y']
+    distance=math.hypot(dx,dy)
+    fraction=min(1,240/distance)
+    assert target and target.get('manual') and math.isclose(target['x'],w['ship']['x']+dx*fraction,abs_tol=1e-7) and math.isclose(target['y'],w['ship']['y']+dy*fraction,abs_tol=1e-7),('clamp',x,y,target)
+print('M2 extreme, fractional and boundary coordinate guard PASS')
 """
-# Guard input must contain an actual newline, not a literal backslash-n.
-GUARD=GUARD.replace("\\\\n","\\n")
 LIMITS="import resource,os,sys; resource.setrlimit(resource.RLIMIT_FSIZE,(8388608,8388608)); os.execvp(sys.argv[1],sys.argv[1:])"
 
 

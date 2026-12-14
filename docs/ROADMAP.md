@@ -48,3 +48,5 @@ PR #7 fusionnée, 62 tests rapportés validés. v0.1c : profil de checks statiqu
 PR #8 : recette locale rapportée réussie le 14/12/2026, 70/70 tests en 0,194 s, run 8d3dcbbccebd4f09b66b14bc552bde49 validated, checks statiques fixture/verify PASS, dépôt original propre. Prochaine priorité : profil Archipel de confiance et recette OS B05-F/G, puis premier ticket B03. Pas encore de validation métier générique.
 
 PR #8 fusionnée. B03 : profil pilote M2 figé bf4cb4b, projection minimale, checks confinés, ticket proposé ; recette locale ouverte. Sécurité exhaustive et autocorrection restent ouvertes.
+
+B03 première exécution réelle : 75/75 tests, 5/5 checks et préflight, mais faux positif métier détecté en revue (coordonnées décimales rejetées). Candidat refusé, test ciblé et ticket renforcés, nouvelle recette requise avant fusion.
