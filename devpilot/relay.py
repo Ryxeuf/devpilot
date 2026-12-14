@@ -82,7 +82,10 @@ class Gateway(BaseHTTPRequestHandler):
             raw = self.rfile.read(size)
             if len(raw) != size:
                 raise ValueError("incomplete body")
-            if self.server.opencode_enabled:
+            if self.server.tool_policy:
+                from .tool_compat import normalize_tools
+                obj=normalize_tools(raw,self.server.tool_policy)
+            elif self.server.opencode_enabled:
                 from .opencode_compat import normalize
                 obj = normalize(raw)
             elif self.server.live_enabled:
@@ -121,7 +124,11 @@ class Gateway(BaseHTTPRequestHandler):
                 self.wfile.write(frame)
                 self.wfile.flush()
             try:
-                progressive(obj,self.server.upstream_port,timeout,emit,metrics)
+                if self.server.tool_policy:
+                    from .tool_compat import ToolFrames
+                    progressive(obj,self.server.upstream_port,timeout,emit,metrics,ToolFrames)
+                else:
+                    progressive(obj,self.server.upstream_port,timeout,emit,metrics)
             except (OSError, ValueError, TypeError, RecursionError, subprocess.SubprocessError):
                 if not started:
                     self.request.settimeout(5)
@@ -172,7 +179,10 @@ class Gateway(BaseHTTPRequestHandler):
 class GatewayServer(socketserver.UnixStreamServer):
     """Serial request handling; the upstream port is trusted host configuration."""
 
-    def __init__(self, path, upstream_port=11434, *, inference_enabled=False, streaming_enabled=False, live_enabled=False, metrics_path=None, opencode_enabled=False):
+    def __init__(self, path, upstream_port=11434, *, inference_enabled=False, streaming_enabled=False, live_enabled=False, metrics_path=None, opencode_enabled=False, tool_policy=None):
+        if tool_policy and not (opencode_enabled and live_enabled):
+            raise ValueError('tool policy requires live OpenCode')
+        self.tool_policy=tool_policy
         if opencode_enabled and not live_enabled:
             raise ValueError("OpenCode probe requires live mode")
         self.opencode_enabled = opencode_enabled
@@ -183,7 +193,7 @@ class GatewayServer(socketserver.UnixStreamServer):
         self.streaming_enabled = streaming_enabled
         if streaming_enabled or live_enabled:
             from .streaming import Session
-            self.session = Session()
+            self.session = Session(20,8192,600) if tool_policy else Session()
         self.inference_enabled = inference_enabled
         self.inference_used = False
         self.upstream_port = upstream_port
