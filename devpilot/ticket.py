@@ -25,8 +25,10 @@ def strings(value, name):
     return value
 
 def validate(data):
-    if not isinstance(data, dict) or set(data) != FIELDS:
+    if not isinstance(data, dict) or set(data)-{"profile"} != FIELDS:
         raise ValueError("unexpected or missing ticket fields")
+    if "profile" in data and data["profile"] not in ("archipel-m2","fixture"):
+        raise ValueError("unknown profile")
     if type(data["schema_version"]) is not int or data["schema_version"] != 1:
         raise ValueError("unsupported schema version")
     if not isinstance(data["id"], str) or not IDENT.fullmatch(data["id"]):

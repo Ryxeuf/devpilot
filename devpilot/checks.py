@@ -8,7 +8,8 @@ CHECK_IDS=frozenset({"fixture","verify"})
 
 def approve(ticket):
     from . import m2_profile
-    if ticket.get('id')==m2_profile.TICKET:
+    from .profiles import is_m2
+    if is_m2(ticket):
         return m2_profile.approved(ticket)
     ids=list(dict.fromkeys(ticket["targeted_checks"]+ticket["global_checks"]))
     if set(ids)!=CHECK_IDS or ticket["allowed_paths"]!=["sample.py"]:

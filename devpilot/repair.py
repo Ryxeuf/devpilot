@@ -8,7 +8,8 @@ from . import m2_profile
 
 def baseline(ticket,worktree,evidence):
     """Require the new M2 guard to fail specifically on an assertion, not infrastructure."""
-    if ticket["id"]!=m2_profile.TICKET:
+    from .profiles import is_m2
+    if not is_m2(ticket):
         return
     original=evidence/"baseline"
     copy_workspace(worktree,original,m2_profile.projection(manifest(worktree,skip_git=True)))
@@ -24,7 +25,7 @@ def baseline(ticket,worktree,evidence):
             raise ValueError("baseline regression suite failed: "+name)
 
 
-def execute(ticket,worktree,validate_checks,event):
+def execute(ticket,worktree,validate_checks,event, *, budget=None):
     root=worktree.parent
     limit=ticket["max_attempts"] if validate_checks else 1
     if validate_checks:
@@ -37,7 +38,7 @@ def execute(ticket,worktree,validate_checks,event):
         event("attempt_started",attempt=number)
         try:
             result=run_candidate(ticket,worktree,validate_checks=validate_checks,
-                                 evidence=evidence,feedback=feedback)
+                                 evidence=evidence,feedback=feedback,**({'budget':budget} if budget is not None else {}))
         except (Exception,KeyboardInterrupt):
             event("attempt_aborted",attempt=number)
             raise

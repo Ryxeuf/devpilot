@@ -179,7 +179,7 @@ class Gateway(BaseHTTPRequestHandler):
 class GatewayServer(socketserver.UnixStreamServer):
     """Serial request handling; the upstream port is trusted host configuration."""
 
-    def __init__(self, path, upstream_port=11434, *, inference_enabled=False, streaming_enabled=False, live_enabled=False, metrics_path=None, opencode_enabled=False, tool_policy=None):
+    def __init__(self, path, upstream_port=11434, *, inference_enabled=False, streaming_enabled=False, live_enabled=False, metrics_path=None, opencode_enabled=False, tool_policy=None, budget=None):
         if tool_policy and not (opencode_enabled and live_enabled):
             raise ValueError('tool policy requires live OpenCode')
         self.tool_policy=tool_policy
@@ -193,7 +193,7 @@ class GatewayServer(socketserver.UnixStreamServer):
         self.streaming_enabled = streaming_enabled
         if streaming_enabled or live_enabled:
             from .streaming import Session
-            self.session = Session(20,8192,600) if tool_policy else Session()
+            self.session = (Session(budget.calls,budget.tokens,budget.seconds) if budget else Session(20,8192,600)) if tool_policy else Session()
         self.inference_enabled = inference_enabled
         self.inference_used = False
         self.upstream_port = upstream_port
