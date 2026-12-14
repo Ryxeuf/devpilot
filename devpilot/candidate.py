@@ -30,7 +30,7 @@ BLOCKED_DIRS={".github",".git",".opencode","tests","test","tools","scripts","ci"
 def approved_path(name):
     parts=Path(name).parts
     return (path_valid(name) and not any(p.startswith(".") or p.casefold() in BLOCKED_DIRS for p in parts)
-            and parts[-1].casefold() not in BLOCKED and Path(name).suffix.lower() in EDITABLE)
+            and not parts[-1].casefold().startswith('test_') and parts[-1].casefold() not in BLOCKED and Path(name).suffix.lower() in EDITABLE)
 
 
 def manifest(root, skip_git=False):
@@ -180,12 +180,17 @@ def run_candidate(ticket,worktree, *, validate_checks=False):
         approve(ticket)
     evidence=worktree.parent
     before=manifest(worktree,skip_git=True)
-    allowed=selection(ticket,before)
+    from . import m2_profile
+    is_m2=ticket['id']==m2_profile.TICKET
+    if is_m2 and not validate_checks:
+        raise ValueError('M2 requires independent checks')
+    projected=m2_profile.projection(before) if is_m2 else before
+    allowed=selection(ticket,projected)
     workspace=evidence/"workspace"
-    copy_workspace(worktree,workspace,before)
+    copy_workspace(worktree,workspace,projected)
     run_agent(workspace,evidence,ticket)
     after=manifest(workspace)
-    changed=changes(before,after,allowed)
+    changed=changes(projected,after,allowed)
     if manifest(worktree,skip_git=True)!=before:
         raise ValueError("trusted worktree changed")
     patch=candidate_diff(worktree,workspace,changed)
@@ -200,6 +205,8 @@ def run_candidate(ticket,worktree, *, validate_checks=False):
     (evidence/"validation.json").write_text(json.dumps(validation,indent=2)+"\n")
     (evidence/"report.md").write_text("# Candidate only\n\nDiff scope and applicability checked. No business checks executed. Human review required.\n")
     if validate_checks:
+        if is_m2:
+            return m2_profile.validate_m2(ticket,worktree,workspace,validation)
         from .checks import validate_fixture
         return validate_fixture(ticket,worktree,workspace,validation)
     return validation

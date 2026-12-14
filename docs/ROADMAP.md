@@ -46,3 +46,9 @@ B06 : recette nominale worker candidat réussie sur fixture le 14/12/2026, run 2
 PR #7 fusionnée, 62 tests rapportés validés. v0.1c : profil de checks statiques fixture et durcissement partiel implémentés ; recette ouverte. Checks Archipel, B05-F/G complets et autocorrection restent ouverts.
 
 PR #8 : recette locale rapportée réussie le 14/12/2026, 70/70 tests en 0,194 s, run 8d3dcbbccebd4f09b66b14bc552bde49 validated, checks statiques fixture/verify PASS, dépôt original propre. Prochaine priorité : profil Archipel de confiance et recette OS B05-F/G, puis premier ticket B03. Pas encore de validation métier générique.
+
+PR #8 fusionnée. B03 : profil pilote M2 figé bf4cb4b, projection minimale, checks confinés, ticket proposé ; recette locale ouverte. Sécurité exhaustive et autocorrection restent ouvertes.
+
+B03 première exécution réelle : 75/75 tests, 5/5 checks et préflight, mais faux positif métier détecté en revue (coordonnées décimales rejetées). Candidat refusé, test ciblé et ticket renforcés, nouvelle recette requise avant fusion.
+
+B03 seconde recette locale : 75/75 tests en 0,186 s, 5/5 checks renforcés, correctif conforme en revue du diff, dépôt original propre. Run 5f7397611c0c4549aabf381bd74c81e2. Contrôle négatif sur base et ancien candidat encore à réaliser ; PR #9 reste brouillon. Prochaine priorité : boucle de réparation et traçabilité de l'approbation humaine.
