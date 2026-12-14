@@ -172,11 +172,11 @@ finally:
 """
 
 
-def progressive(obj, port, timeout, emit, metrics):
+def progressive(obj, port, timeout, emit, metrics, frame_factory=Frames):
     """Emit validated frames as available. Withhold DONE until clean upstream EOF."""
     start = time.monotonic()
     deadline = start + timeout
-    state = Frames(obj)
+    state = frame_factory(obj)
     buf = b""
     total = sent = 0
     first = None
@@ -213,12 +213,18 @@ def progressive(obj, port, timeout, emit, metrics):
                         sent += len(frame)
                         if sent > MAX_WIRE:
                             raise ValueError("projected wire limit")
-                        if not state.done:
+                        if not state.done and frame:
                             if first is None:
                                 first=time.monotonic()-start
                             emit(frame,deadline)
             if buf.strip() or not state.done or proc.wait(timeout=max(.001,deadline-time.monotonic())) != 0:
                 raise ValueError("incomplete upstream")
+            if hasattr(state,"final_frames"):
+                final=state.final_frames()
+                if final:
+                    if first is None:
+                        first=time.monotonic()-start
+                    emit(final,deadline)
             emit(b"data: [DONE]\n\n",deadline)
             metrics.update(first_frame_seconds=first, elapsed_seconds=time.monotonic()-start,
                            upstream_bytes=total, usage=state.usage, status="complete")

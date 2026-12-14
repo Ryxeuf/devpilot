@@ -125,14 +125,16 @@ def stream(obj, port=11434, timeout=300):
 
 
 class Session:
-    def __init__(self):
+    def __init__(self, max_calls=MAX_CALLS, token_budget=TOKEN_BUDGET, seconds=SESSION_SECONDS):
+        self.max_calls=max_calls
+        self.token_budget=token_budget
         self.calls = 0
         self.reserved = 0
-        self.deadline = time.monotonic() + SESSION_SECONDS
+        self.deadline = time.monotonic() + seconds
 
     def reserve(self, tokens):
         remaining = self.deadline - time.monotonic()
-        if remaining <= 0 or self.calls >= MAX_CALLS or self.reserved + tokens > TOKEN_BUDGET:
+        if remaining <= 0 or self.calls >= self.max_calls or self.reserved + tokens > self.token_budget:
             return None
         self.calls += 1
         self.reserved += tokens
