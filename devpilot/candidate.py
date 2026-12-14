@@ -1,0 +1,191 @@
+"""Experimental candidate-only worker. No repository code execution or publication."""
+import difflib
+import hashlib
+import json
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
+
+from .ticket import path_valid
+from .opencode_lab import config, BOOT, verify_task
+from .relay import GatewayServer
+from .tool_compat import WRITE
+
+MAX_FILE=8*1024*1024
+MAX_TOTAL=256*1024*1024
+MAX_FILES=20000
+MAX_DIFF=512*1024
+# Only existing regular source/text files are editable in this increment.
+EDITABLE={".js",".mjs",".cjs",".ts",".tsx",".jsx",".css",".html",".py",".md"}
+BLOCKED={"agents.md","opencode.json","opencode.jsonc","package.json","package-lock.json",
+         "pyproject.toml","setup.py","makefile","dockerfile","compose.yml","compose.yaml"}
+BLOCKED_DIRS={".github",".git",".opencode","tests","test","tools","scripts","ci","devpilot"}
+
+
+def approved_path(name):
+    parts=Path(name).parts
+    return (path_valid(name) and not any(p.startswith(".") or p.casefold() in BLOCKED_DIRS for p in parts)
+            and parts[-1].casefold() not in BLOCKED and Path(name).suffix.lower() in EDITABLE)
+
+
+def manifest(root, skip_git=False):
+    """Reject links, special files, hardlinks and oversized trees; never follow links."""
+    result={}
+    total=0
+    for directory, dirs, files in os.walk(root,followlinks=False):
+        for name in list(dirs)+files:
+            p=Path(directory)/name
+            rel=p.relative_to(root).as_posix()
+            if skip_git and rel==".git":
+                if name in dirs:
+                    dirs.remove(name)
+                continue
+            st=p.lstat()
+            if stat.S_ISDIR(st.st_mode):
+                result[rel]=("dir",stat.S_IMODE(st.st_mode),"")
+            elif stat.S_ISREG(st.st_mode) and st.st_nlink==1:
+                total+=st.st_size
+                if st.st_size>MAX_FILE or total>MAX_TOTAL:
+                    raise ValueError("workspace size limit")
+                result[rel]=("file",stat.S_IMODE(st.st_mode),hashlib.sha256(p.read_bytes()).hexdigest())
+            else:
+                raise ValueError("unsupported workspace entry: "+rel)
+            if len(result)>MAX_FILES:
+                raise ValueError("workspace entry limit")
+    return result
+
+
+def selection(ticket, before):
+    paths=set(ticket["allowed_paths"])
+    if any(not approved_path(p) or p not in before or before[p][0]!="file" for p in paths):
+        raise ValueError("allowed_paths must list existing approved regular source files")
+    return paths
+
+
+def changes(before,after,allowed):
+    if set(before)!=set(after):
+        raise ValueError("creation/deletion of entries not supported")
+    changed=[]
+    for p in sorted(before):
+        if before[p]!=after[p]:
+            if p not in allowed or before[p][:2]!=after[p][:2] or before[p][0]!="file":
+                raise ValueError("unauthorized change: "+p)
+            changed.append(p)
+    if not changed:
+        raise ValueError("empty candidate")
+    return changed
+
+
+def copy_workspace(worktree,workspace,before):
+    workspace.mkdir()
+    for name,(kind,mode,digest) in before.items():
+        dest=workspace/name
+        if kind=="dir":
+            dest.mkdir(exist_ok=True)
+        else:
+            shutil.copyfile(worktree/name,dest)
+            dest.chmod(mode)
+    # Copy directory modes last so restrictive modes cannot prevent construction.
+    for name,(kind,mode,digest) in reversed(list(before.items())):
+        if kind=="dir":
+            (workspace/name).chmod(mode)
+    if manifest(workspace)!=before:
+        raise ValueError("workspace copy mismatch")
+
+
+def candidate_diff(worktree,workspace,changed):
+    result=[]
+    size=0
+    for name in changed:
+        a=(worktree/name).read_bytes().decode("utf-8")
+        b=(workspace/name).read_bytes().decode("utf-8")
+        if "\0" in a+b or not a.endswith("\n") or not b.endswith("\n"):
+            raise ValueError("only newline-terminated UTF-8 text supported")
+        patch="".join(difflib.unified_diff(a.splitlines(True),b.splitlines(True),
+                       fromfile="a/"+name,tofile="b/"+name))
+        size+=len(patch.encode())
+        if size>MAX_DIFF:
+            raise ValueError("diff size limit")
+        result.append(patch)
+    return "".join(result)
+
+
+def run_agent(workspace,evidence,ticket):
+    executable=shutil.which("opencode")
+    if not executable:
+        raise ValueError("opencode not found")
+    # Explicit config, no project-local OpenCode config allowed in this mode.
+    for p in workspace.rglob("*"):
+        if p.name.casefold() in {"opencode.json","opencode.jsonc",".opencode"}:
+            raise ValueError("project OpenCode configuration not supported")
+    with tempfile.TemporaryDirectory(prefix="devpilot-worker-") as tmp:
+        root=Path(tmp)
+        cfg=root/"config.json"
+        cfg.write_text(json.dumps(config("edit")))
+        relaydir=root/"relay"
+        relaydir.mkdir(mode=0o700)
+        server=GatewayServer(relaydir/"relay.sock",live_enabled=True,metrics_path=evidence/"metrics.jsonl",
+                             opencode_enabled=True,tool_policy=WRITE)
+        thread=threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        prompt="Modify only these existing files: "+json.dumps(ticket["allowed_paths"])+". Do not execute commands. Task: "+ticket["objective"]+"\nAcceptance criteria: "+json.dumps(ticket["acceptance_criteria"],ensure_ascii=True)
+        # Limit regular output files in the sandbox process, not in the host worker.
+        boot="import resource\nresource.setrlimit(resource.RLIMIT_FSIZE,(16*1024*1024,16*1024*1024))\n"+BOOT
+        argv=["bwrap","--unshare-all","--die-with-parent","--new-session",
+              "--ro-bind","/usr","/usr","--symlink","usr/lib","/lib","--symlink","usr/lib","/lib64",
+              "--symlink","usr/bin","/bin","--proc","/proc","--dev","/dev",
+              "--tmpfs","/tmp","--dir","/home","--dir","/agent",
+              "--ro-bind",str(Path(executable).resolve()),"/agent/opencode",
+              "--bind",str(workspace),"/workspace","--ro-bind",str(cfg),"/config.json",
+              "--ro-bind",str(relaydir),"/relay","--clearenv","--setenv","HOME","/tmp",
+              "--setenv","PATH","/usr/bin","--setenv","XDG_CONFIG_HOME","/tmp/config",
+              "--setenv","XDG_DATA_HOME","/tmp/data","--setenv","XDG_CACHE_HOME","/tmp/cache",
+              "--setenv","XDG_STATE_HOME","/tmp/state","--setenv","OPENCODE_CONFIG","/config.json",
+              "--setenv","OPENCODE_DISABLE_AUTOUPDATE","true","--setenv","OPENCODE_DISABLE_LSP_DOWNLOAD","true",
+              "--setenv","OPENCODE_DISABLE_MODELS_FETCH","true","--chdir","/workspace",
+              "/usr/bin/python3","-c",boot,"edit",prompt]
+        try:
+            with (evidence/"agent-events.jsonl").open("wb") as out,(evidence/"stderr.log").open("wb") as err:
+                proc=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=out,stderr=err,close_fds=True)
+                try:
+                    code=proc.wait(timeout=620)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait()
+            raw=(evidence/"agent-events.jsonl").read_text(errors="replace")
+            if code!=0 or not verify_task(raw,None,WRITE,{"edit","write"}):
+                raise ValueError("agent did not complete an edit; inspect evidence")
+        finally:
+            server.shutdown()
+            thread.join()
+            server.server_close()
+
+
+def run_candidate(ticket,worktree):
+    evidence=worktree.parent
+    before=manifest(worktree,skip_git=True)
+    allowed=selection(ticket,before)
+    workspace=evidence/"workspace"
+    copy_workspace(worktree,workspace,before)
+    run_agent(workspace,evidence,ticket)
+    after=manifest(workspace)
+    changed=changes(before,after,allowed)
+    if manifest(worktree,skip_git=True)!=before:
+        raise ValueError("trusted worktree changed")
+    patch=candidate_diff(worktree,workspace,changed)
+    (evidence/"candidate.diff").write_text(patch)
+    # git apply --check does not execute the candidate or modify files.
+    subprocess.run(["git","-c","core.hooksPath=/dev/null","-C",str(worktree),
+                    "apply","--check",str(evidence/"candidate.diff")],check=True,timeout=60,
+                   capture_output=True)
+    validation={"status":"candidate","changed_paths":changed,"diff_check":True,
+                "checks_executed":False,"acceptance_verified":False,
+                "requested_checks":ticket["targeted_checks"]+ticket["global_checks"]}
+    (evidence/"validation.json").write_text(json.dumps(validation,indent=2)+"\n")
+    (evidence/"report.md").write_text("# Candidate only\n\nDiff scope and applicability checked. No business checks executed. Human review required.\n")
+    return validation

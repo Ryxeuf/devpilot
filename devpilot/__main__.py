@@ -19,6 +19,7 @@ def main():
     run.add_argument("--base", required=True)
     run.add_argument("--state-dir", required=True, type=Path)
     run.add_argument("--agent", choices=("simulated", "opencode"), default="simulated")
+    run.add_argument("--allow-experimental", action="store_true", help="Opt in to candidate-only OpenCode; no business checks")
     lab = sub.add_parser("lab")
     lab.add_argument("name", choices=("ollama", "inference", "streaming", "live", "opencode", "opencode-read", "opencode-edit"))
     lab.add_argument("--state-dir", type=Path, default=Path.home()/".local/state/devpilot/labs")
@@ -54,7 +55,7 @@ def main():
         import sqlite3
         import subprocess
         try:
-            result = run_once(ticket, args.repo, args.base, args.state_dir, args.agent)
+            result = run_once(ticket, args.repo, args.base, args.state_dir, args.agent, allow_experimental=args.allow_experimental)
         except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
             print(f"Run blocked or failed: {exc}", file=sys.stderr)
             return 1

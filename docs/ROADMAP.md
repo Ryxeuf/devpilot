@@ -38,3 +38,5 @@ B05-D.1 : recette locale rapportée réussie le 14/12/2026, 48/48 tests en 0,176
 PR #5 fusionnée. B05-D.2 et B05-E : laboratoires groupés lecture et édition de fixture implémentés, recette ouverte ; B05-F/G puis B06 restent requis avant ticket réel.
 
 B05-D.2/E : recette locale rapportée réussie le 14/12/2026, 55/55 tests en 0,164 s, read SUCCESS et edit SUCCESS. Prochaine livraison groupée B05-F/G/B06 : supervision, sécurité et intégration du worker, sans activation avant recette. B03 ticket Archipel ensuite.
+
+PR #6 fusionnée. B06 : worker candidat expérimental implémenté, recette fixture ouverte ; B05-F/G et checks indépendants restent à finaliser avant B03.
