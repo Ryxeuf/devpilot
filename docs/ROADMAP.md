@@ -26,3 +26,5 @@ Recette locale du 10/12/2026 : B05-C.3 et B05-C.4a validés fonctionnellement, 2
 B05-C.4b1 : transport SSE tamponné et quotas de laboratoire implémentés, recette ouverte. B05-C.4b2 : streaming temps réel, outils structurés et durcissement restent à réaliser.
 
 Recette locale B05-C.4b1 : 32/32 tests réussis en 0,189 s et 9/9 contrôles fonctionnels SSE. B05-C.4b2 reste ouvert. Fusion à confirmer.
+
+PR #3 fusionnée. B05-C.4b2 : prototype SSE progressif et outil inerte lab_echo, recette ouverte ; compatibilité OpenCode générale et durcissement restent à réaliser.
