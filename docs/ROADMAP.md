@@ -28,3 +28,5 @@ B05-C.4b1 : transport SSE tamponné et quotas de laboratoire implémentés, rece
 Recette locale B05-C.4b1 : 32/32 tests réussis en 0,189 s et 9/9 contrôles fonctionnels SSE. B05-C.4b2 reste ouvert. Fusion à confirmer.
 
 PR #3 fusionnée. B05-C.4b2 : prototype SSE progressif et outil inerte lab_echo, recette ouverte ; compatibilité OpenCode générale et durcissement restent à réaliser.
+
+B05-C.4b2 : recette locale rapportée réussie (40/40 tests, 2/2 inférences, tool calling lab_echo et retour structuré). B05-D prochain : compatibilité OpenCode en laboratoire ; B05-F/G obligatoires avant activation du worker. Usage SSE absent, budget réservé uniquement.
