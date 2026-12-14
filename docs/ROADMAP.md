@@ -40,3 +40,5 @@ PR #5 fusionnée. B05-D.2 et B05-E : laboratoires groupés lecture et édition d
 B05-D.2/E : recette locale rapportée réussie le 14/12/2026, 55/55 tests en 0,164 s, read SUCCESS et edit SUCCESS. Prochaine livraison groupée B05-F/G/B06 : supervision, sécurité et intégration du worker, sans activation avant recette. B03 ticket Archipel ensuite.
 
 PR #6 fusionnée. B06 : worker candidat expérimental implémenté, recette fixture ouverte ; B05-F/G et checks indépendants restent à finaliser avant B03.
+
+B06 : recette nominale worker candidat réussie sur fixture le 14/12/2026, run 2772d7851c4a47b5bbc211eb3b56362f, diff exact et applicable, dépôt source et worktree inchangés. Tests unitaires de la PR #7 non rapportés dans ce retour. B05-F/G et checks indépendants restent ouverts ; aucun usage Archipel autorisé à ce stade.
