@@ -70,3 +70,5 @@ Recette nominale A–H de la PR #12 déclarée intégralement validée par Rémy
 PR #12 fusionnée. PR #13 : préparation locale d'une branche approuvée et observation PR/CI liées au commit. Push et fusion manuels, dépendances encore bloquées, registre générique et sécurité exhaustive ouverts. Recette à réaliser.
 
 Recette locale A–E du 14/12/2026 déclarée conforme par Rémy. Captures : commit DevPilot ARCHIPEL-B03-001, diff conforme, main bf4cb4b inchangée, publication SQLite prepared pour run 5519e95cafbe4e2fb5a9e93c55d0350f. Tests (99 attendus) et idempotence confirmés globalement par utilisateur, logs détaillés non transmis. Aucun push, PR Archipel ni observation CI démontrés. Recette distante et garde-fous de publication automatique restent ouverts.
+
+PR #13 fusionnée. PR #14 : plan de publication explicite, diagnostic des protections, réconciliation fusion/main et dépendances avec réautorisation de base obsolète. Aucun push automatique. Registre générique, sécurité exhaustive et reprise de crash restent ouverts ; recette locale à réaliser.

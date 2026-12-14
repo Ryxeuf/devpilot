@@ -79,7 +79,7 @@ def sync(state,issues):
         db.execute("BEGIN IMMEDIATE")
         for old in db.execute("SELECT * FROM queue").fetchall():
             new=rows.get(old["number"])
-            if old["status"] in ("running","validated","rejected","failed"):
+            if old["status"] in ("running","validated","rejected","failed","done"):
                 continue
             if new is None:
                 db.execute("UPDATE queue SET status='withdrawn',base=NULL,repo=NULL WHERE number=?",(old["number"],))
@@ -116,10 +116,16 @@ def dispatch(state):
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM queue WHERE status='running'").fetchone():
             raise ValueError("unreconciled queue run; inspect before retry")
+        done={r[0] for r in db.execute("SELECT number FROM queue WHERE status='done'")}
         row=next((r for r in db.execute("SELECT * FROM queue WHERE status='ready' ORDER BY priority DESC,number")
-                  if not json.loads(r["deps"])),None)
+                  if set(json.loads(r["deps"]))<=done),None)
         if row is None:
             return {"status":"idle"}
+        if json.loads(row["deps"]):
+            from .lifecycle import remote_main
+            if row["base"]!=remote_main():
+                db.execute("UPDATE queue SET status='pending',base=NULL,repo=NULL WHERE number=?",(row["number"],))
+                return {"status":"reauthorize","number":row["number"]}
         db.execute("UPDATE queue SET status='running' WHERE number=?",(row["number"],))
     try:
         result=run_once(json.loads(row["payload"])["ticket"],row["repo"],row["base"],state,
