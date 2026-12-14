@@ -30,3 +30,5 @@ Recette locale B05-C.4b1 : 32/32 tests réussis en 0,189 s et 9/9 contrôles fon
 PR #3 fusionnée. B05-C.4b2 : prototype SSE progressif et outil inerte lab_echo, recette ouverte ; compatibilité OpenCode générale et durcissement restent à réaliser.
 
 B05-C.4b2 : recette locale rapportée réussie (40/40 tests, 2/2 inférences, tool calling lab_echo et retour structuré). B05-D prochain : compatibilité OpenCode en laboratoire ; B05-F/G obligatoires avant activation du worker. Usage SSE absent, budget réservé uniquement.
+
+B05-D.1 : probe OpenCode texte seul implémenté ; recette locale ouverte. Lecture outillée et compatibilité générale à réaliser avant B05-E.

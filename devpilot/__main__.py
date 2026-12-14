@@ -20,13 +20,16 @@ def main():
     run.add_argument("--state-dir", required=True, type=Path)
     run.add_argument("--agent", choices=("simulated", "opencode"), default="simulated")
     lab = sub.add_parser("lab")
-    lab.add_argument("name", choices=("ollama", "inference", "streaming", "live"))
+    lab.add_argument("name", choices=("ollama", "inference", "streaming", "live", "opencode"))
     lab.add_argument("--state-dir", type=Path, default=Path.home()/".local/state/devpilot/labs")
     args = parser.parse_args()
     if args.command == "lab":
         from .labs import ollama_lab
         import subprocess
         try:
+            if args.name == "opencode":
+                from .opencode_lab import opencode_lab
+                return opencode_lab(args.state_dir)
             if args.name == "live":
                 from .live_lab import live_lab
                 return live_lab(args.state_dir)

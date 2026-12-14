@@ -81,7 +81,10 @@ class Gateway(BaseHTTPRequestHandler):
             raw = self.rfile.read(size)
             if len(raw) != size:
                 raise ValueError("incomplete body")
-            if self.server.live_enabled:
+            if self.server.opencode_enabled:
+                from .opencode_compat import normalize
+                obj = normalize(raw)
+            elif self.server.live_enabled:
                 from .live import request
                 obj = request(raw)
             elif self.server.streaming_enabled:
@@ -164,7 +167,10 @@ class Gateway(BaseHTTPRequestHandler):
 class GatewayServer(socketserver.UnixStreamServer):
     """Serial request handling; the upstream port is trusted host configuration."""
 
-    def __init__(self, path, upstream_port=11434, *, inference_enabled=False, streaming_enabled=False, live_enabled=False, metrics_path=None):
+    def __init__(self, path, upstream_port=11434, *, inference_enabled=False, streaming_enabled=False, live_enabled=False, metrics_path=None, opencode_enabled=False):
+        if opencode_enabled and not live_enabled:
+            raise ValueError("OpenCode probe requires live mode")
+        self.opencode_enabled = opencode_enabled
         if sum((inference_enabled, streaming_enabled, live_enabled)) > 1:
             raise ValueError("choose a single lab mode")
         self.live_enabled = live_enabled
