@@ -54,3 +54,5 @@ B03 première exécution réelle : 75/75 tests, 5/5 checks et préflight, mais f
 B03 seconde recette locale : 75/75 tests en 0,186 s, 5/5 checks renforcés, correctif conforme en revue du diff, dépôt original propre. Run 5f7397611c0c4549aabf381bd74c81e2. Contrôle négatif sur base et ancien candidat encore à réaliser ; PR #9 reste brouillon. Prochaine priorité : boucle de réparation et traçabilité de l'approbation humaine.
 
 PR #9 fusionnée. PR #10 : contrôle négatif automatique M2 et réparation bornée par check, preuves par tentative, empreinte du candidat et approbation pending. Recette ouverte ; sécurité exhaustive et profils génériques restent ouverts.
+
+PR #10 : recette nominale M2 rapportée réussie, run 5519e95cafbe4e2fb5a9e93c55d0350f, contrôle négatif de la base confirmé, 5/5 checks candidat, approbation pending, première tentative sur deux. 80 tests unitaires non rapportés dans ce retour, réparation réelle non sollicitée. Budget réservé 8192 atteint. Prochaines priorités : profils réutilisables, budgets et approbation persistante.
