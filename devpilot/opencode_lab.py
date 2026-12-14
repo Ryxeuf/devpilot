@@ -125,6 +125,8 @@ def opencode_lab(state_dir):
             raw=(evidence/"events.jsonl").read_text(errors="replace")
             print(raw)
             print((evidence/"stderr.log").read_text(errors="replace"))
+            if (evidence/"metrics.jsonl").exists():
+                print((evidence/"metrics.jsonl").read_text(errors="replace"))
             ok=result.returncode==0 and verify_events(raw) and (workspace/"README.txt").read_text()=="Fictional DevPilot workspace\n"
             print("B05-D transport: "+("SUCCESS" if ok else "FAILED"))
             return 0 if ok else 1

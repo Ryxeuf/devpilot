@@ -77,6 +77,7 @@ class Gateway(BaseHTTPRequestHandler):
         size = int(lengths[0])
         if not 1 <= size <= MAX_REQUEST:
             return self.reply(413, {"error": "invalid size"})
+        raw = b""
         try:
             raw = self.rfile.read(size)
             if len(raw) != size:
@@ -93,6 +94,10 @@ class Gateway(BaseHTTPRequestHandler):
             else:
                 obj = validate_request(raw)
         except (OSError, ValueError, UnicodeError, RecursionError):
+            if self.server.opencode_enabled and self.server.metrics_path:
+                from .opencode_compat import diagnostic
+                with self.server.metrics_path.open("a",encoding="utf-8") as log:
+                    log.write(json.dumps({"status":"rejected","request_shape":diagnostic(raw)})+"\n")
             return self.reply(400, {"error": "invalid request"})
         if self.server.live_enabled:
             from .live import progressive
