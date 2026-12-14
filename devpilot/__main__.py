@@ -40,10 +40,26 @@ def main():
     queue.add_argument("--digest")
     queue.add_argument("--repo",type=Path)
     queue.add_argument("--base")
+    pub=sub.add_parser("publication")
+    pub.add_argument("action",choices=("prepare","observe"))
+    pub.add_argument("run_id")
+    pub.add_argument("--state-dir",required=True,type=Path)
+    pub.add_argument("--pr",type=int)
     lab = sub.add_parser("lab")
     lab.add_argument("name", choices=("ollama", "inference", "streaming", "live", "opencode", "opencode-read", "opencode-edit"))
     lab.add_argument("--state-dir", type=Path, default=Path.home()/".local/state/devpilot/labs")
     args = parser.parse_args()
+    if args.command=="publication":
+        import sqlite3
+        import subprocess
+        from .publication import prepare,observe
+        try:
+            result=prepare(args.state_dir,args.run_id) if args.action=="prepare" else observe(args.state_dir,args.run_id,args.pr)
+            print(json.dumps(result,indent=2))
+            return 0
+        except (OSError,ValueError,RuntimeError,sqlite3.Error,subprocess.SubprocessError) as exc:
+            print(f"Publication blocked: {exc}",file=sys.stderr)
+            return 1
     if args.command=="queue":
         import sqlite3
         import subprocess

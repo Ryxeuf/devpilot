@@ -66,3 +66,5 @@ Recette complémentaire rapportée : 86/86 unittest en 0,217 s. Run 66e5bdca51d5
 PR #11 fusionnée. PR #12 : ingestion GitHub en lecture seule, queue SQLite, autorisation par digest et base, priorité, déduplication et dépendances bloquantes. Profil M2 historique seulement ; recette ouverte, pas de publication.
 
 Recette nominale A–H de la PR #12 déclarée intégralement validée par Rémy le 14/12/2026. Résultats bruts et nombre de tests effectivement exécutés non transmis ; 94 tests attendus. Pas de preuve d'exécution réelle d'un ticket depuis la queue ni de publication. Prochaine priorité : publication contrôlée d'un diff approuvé, réconciliation GitHub/CI et extension du registre des checks. Dépendances et sécurité exhaustive restent ouvertes.
+
+PR #12 fusionnée. PR #13 : préparation locale d'une branche approuvée et observation PR/CI liées au commit. Push et fusion manuels, dépendances encore bloquées, registre générique et sécurité exhaustive ouverts. Recette à réaliser.
