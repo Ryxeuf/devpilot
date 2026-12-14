@@ -4,6 +4,7 @@ import json
 import os
 import socketserver
 import subprocess
+import time
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -65,7 +66,7 @@ class Gateway(BaseHTTPRequestHandler):
         self.reply(200, result)
 
     def do_POST(self):
-        if not (self.server.inference_enabled or self.server.streaming_enabled) or self.path != "/v1/chat/completions":
+        if not (self.server.inference_enabled or self.server.streaming_enabled or self.server.live_enabled) or self.path != "/v1/chat/completions":
             return self.deny()
         from .inference import MAX_REQUEST, infer, validate_request
         lengths = self.headers.get_all("Content-Length")
@@ -80,13 +81,49 @@ class Gateway(BaseHTTPRequestHandler):
             raw = self.rfile.read(size)
             if len(raw) != size:
                 raise ValueError("incomplete body")
-            if self.server.streaming_enabled:
+            if self.server.live_enabled:
+                from .live import request
+                obj = request(raw)
+            elif self.server.streaming_enabled:
                 from .streaming import validate_stream_request
                 obj = validate_stream_request(raw)
             else:
                 obj = validate_request(raw)
-        except (OSError, ValueError, UnicodeError):
+        except (OSError, ValueError, UnicodeError, RecursionError):
             return self.reply(400, {"error": "invalid request"})
+        if self.server.live_enabled:
+            from .live import progressive
+            timeout = self.server.session.reserve(obj["max_tokens"])
+            if timeout is None:
+                return self.reply(429, {"error":"session budget exhausted"})
+            metrics = {"call":self.server.session.calls,"reserved":obj["max_tokens"]}
+            started = False
+            def emit(frame, deadline):
+                nonlocal started
+                remain = deadline-time.monotonic()
+                if remain <= 0:
+                    raise TimeoutError("client deadline")
+                self.request.settimeout(remain)
+                if not started:
+                    started = True
+                    self.send_response(200)
+                    self.send_header("Content-Type","text/event-stream")
+                    self.send_header("Connection","close")
+                    self.end_headers()
+                self.wfile.write(frame)
+                self.wfile.flush()
+            try:
+                progressive(obj,self.server.upstream_port,timeout,emit,metrics)
+            except (OSError, ValueError, TypeError, RecursionError, subprocess.SubprocessError):
+                if not started:
+                    self.request.settimeout(5)
+                    self.reply(502,{"error":"upstream interrupted"})
+            finally:
+                self.close_connection=True
+                if self.server.metrics_path:
+                    with self.server.metrics_path.open("a",encoding="utf-8") as log:
+                        log.write(json.dumps(metrics)+"\n")
+            return
         if self.server.streaming_enabled:
             from .streaming import stream
             timeout = self.server.session.reserve(obj["max_tokens"])
@@ -127,11 +164,13 @@ class Gateway(BaseHTTPRequestHandler):
 class GatewayServer(socketserver.UnixStreamServer):
     """Serial request handling; the upstream port is trusted host configuration."""
 
-    def __init__(self, path, upstream_port=11434, *, inference_enabled=False, streaming_enabled=False):
-        if inference_enabled and streaming_enabled:
+    def __init__(self, path, upstream_port=11434, *, inference_enabled=False, streaming_enabled=False, live_enabled=False, metrics_path=None):
+        if sum((inference_enabled, streaming_enabled, live_enabled)) > 1:
             raise ValueError("choose a single lab mode")
+        self.live_enabled = live_enabled
+        self.metrics_path = Path(metrics_path) if metrics_path else None
         self.streaming_enabled = streaming_enabled
-        if streaming_enabled:
+        if streaming_enabled or live_enabled:
             from .streaming import Session
             self.session = Session()
         self.inference_enabled = inference_enabled
