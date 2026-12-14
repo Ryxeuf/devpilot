@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "B06-FIXTURE",
+  "objective": "In sample.py change total(a, b) to return a + b instead of a - b. Preserve all other bytes.",
+  "context_paths": [
+    "sample.py"
+  ],
+  "allowed_paths": [
+    "sample.py"
+  ],
+  "acceptance_criteria": [
+    "Only sample.py changes",
+    "total adds"
+  ],
+  "targeted_checks": [
+    "fixture"
+  ],
+  "global_checks": [
+    "verify"
+  ],
+  "max_attempts": 1
+}

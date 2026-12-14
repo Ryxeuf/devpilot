@@ -38,11 +38,11 @@ class OpenCodeAgent:
         raise ValueError('OpenCode execution is disabled pending isolation acceptance')
 
 
-def run_once(ticket, repo, base, state_dir, agent='simulated'):
+def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experimental=False):
     """Run one approved ticket against a pinned local commit, retaining evidence."""
     ticket = validate(ticket)
-    if agent != 'simulated':
-        raise ValueError('Only the simulated agent is enabled')
+    if agent not in ('simulated','opencode') or (agent=='opencode' and not allow_experimental):
+        raise ValueError('Only simulated agent enabled by default; experimental candidate requires explicit opt-in')
     if not isinstance(base, str) or not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', base):
         raise ValueError('Base must be a full Git commit SHA')
     repo = Path(repo).resolve(strict=True)
@@ -94,6 +94,16 @@ def run_once(ticket, repo, base, state_dir, agent='simulated'):
                     raise RuntimeError('Worktree base mismatch')
                 if git(worktree, 'status', '--porcelain=v1', '--untracked-files=all'):
                     raise RuntimeError('Worktree not clean before simulation')
+                if agent=='opencode':
+                    from .candidate import run_candidate
+                    result=run_candidate(ticket,worktree)
+                    event('agent_finished',**result)
+                    if git(worktree,'status','--porcelain=v1','--untracked-files=all'):
+                        raise RuntimeError('Trusted worktree changed')
+                    finish('candidate')
+                    return {'run_id':run_id,'status':'candidate','worktree':str(worktree),
+                            'candidate_diff':str(run_dir/'candidate.diff'),
+                            'execution_enabled':True,'acceptance_verified':False}
                 result = SimulatedAgent().run(ticket, worktree)
                 event('agent_finished', **result)
                 if git(worktree, 'status', '--porcelain=v1', '--untracked-files=all'):
@@ -102,7 +112,7 @@ def run_once(ticket, repo, base, state_dir, agent='simulated'):
                 finish('simulated')
                 return {'run_id': run_id, 'status': 'simulated', 'worktree': str(worktree),
                         'execution_enabled': False, 'acceptance_verified': False}
-            except Exception as exc:
+            except (Exception, KeyboardInterrupt) as exc:
                 # Record bounded diagnostics; never run issue-supplied commands.
                 error = str(exc)[:2000]
                 event('failed', error=error)
