@@ -34,7 +34,7 @@ def check_syntax(workspace):
     return True
 
 
-def validate_fixture(ticket,worktree,workspace,result):
+def validate_fixture(ticket,worktree,workspace,result, *, evidence=None):
     ids=approve(ticket)
     results={"fixture":check_fixture(worktree,workspace),"verify":check_syntax(workspace)}
     accepted=all(results[x] for x in ids)
@@ -42,7 +42,7 @@ def validate_fixture(ticket,worktree,workspace,result):
                 checks_executed=True,acceptance_verified=accepted,
                 check_results=[{"id":x,"passed":results[x]} for x in ids],
                 validation_profile="b06-static-fixture")
-    evidence=worktree.parent
+    evidence=worktree.parent if evidence is None else evidence
     (evidence/"validation.json").write_text(json.dumps(result,indent=2)+"\n")
     (evidence/"report.md").write_text("# Independent fixture validation\n\n"+
         "\n".join("- "+x+": "+("PASS" if results[x] else "FAIL") for x in ids)+

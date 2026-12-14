@@ -115,9 +115,9 @@ def run_check(workspace,command,log,timeout=90):
                 p.wait()
 
 
-def validate_m2(ticket,worktree,workspace,result):
+def validate_m2(ticket,worktree,workspace,result, *, evidence=None):
     ids=approved(ticket)
-    evidence=worktree.parent
+    evidence=worktree.parent if evidence is None else evidence
     preflight=run_check(workspace,("python3","-B","-c",PROBE),evidence/"check-preflight.log")
     results={}
     for name in ids:

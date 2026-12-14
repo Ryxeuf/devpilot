@@ -26,5 +26,5 @@
     "m2-positions",
     "m2-http"
   ],
-  "max_attempts": 1
+  "max_attempts": 2
 }
