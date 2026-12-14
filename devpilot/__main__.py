@@ -33,10 +33,37 @@ def main():
     review.add_argument("--digest",required=True)
     review.add_argument("--decision",required=True,choices=("approved","rejected"))
     review.add_argument("--note",required=True)
+    queue=sub.add_parser("queue")
+    queue.add_argument("action",choices=("sync","list","authorize","next"))
+    queue.add_argument("--state-dir",required=True,type=Path)
+    queue.add_argument("--number",type=int)
+    queue.add_argument("--digest")
+    queue.add_argument("--repo",type=Path)
+    queue.add_argument("--base")
     lab = sub.add_parser("lab")
     lab.add_argument("name", choices=("ollama", "inference", "streaming", "live", "opencode", "opencode-read", "opencode-edit"))
     lab.add_argument("--state-dir", type=Path, default=Path.home()/".local/state/devpilot/labs")
     args = parser.parse_args()
+    if args.command=="queue":
+        import sqlite3
+        import subprocess
+        from . import queue as q
+        try:
+            if args.action=="sync":
+                result=q.sync(args.state_dir,q.fetch_issues())
+            elif args.action=="list":
+                result=q.listing(args.state_dir)
+            elif args.action=="authorize":
+                if not all((args.number,args.digest,args.repo,args.base)):
+                    raise ValueError("authorize requires number, digest, repo and base")
+                result=q.authorize(args.state_dir,args.number,args.digest,args.repo,args.base)
+            else:
+                result=q.dispatch(args.state_dir)
+            print(json.dumps(result,indent=2))
+            return 1 if isinstance(result,dict) and result.get("status")=="rejected" else 0
+        except (OSError,ValueError,RuntimeError,sqlite3.Error,subprocess.SubprocessError) as exc:
+            print(f"Queue blocked: {exc}",file=sys.stderr)
+            return 1
     if args.command in ("runs","review"):
         import sqlite3
         from .review import list_runs,decide
