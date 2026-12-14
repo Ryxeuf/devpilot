@@ -50,3 +50,5 @@ PR #8 : recette locale rapportée réussie le 14/12/2026, 70/70 tests en 0,194 s
 PR #8 fusionnée. B03 : profil pilote M2 figé bf4cb4b, projection minimale, checks confinés, ticket proposé ; recette locale ouverte. Sécurité exhaustive et autocorrection restent ouvertes.
 
 B03 première exécution réelle : 75/75 tests, 5/5 checks et préflight, mais faux positif métier détecté en revue (coordonnées décimales rejetées). Candidat refusé, test ciblé et ticket renforcés, nouvelle recette requise avant fusion.
+
+B03 seconde recette locale : 75/75 tests en 0,186 s, 5/5 checks renforcés, correctif conforme en revue du diff, dépôt original propre. Run 5f7397611c0c4549aabf381bd74c81e2. Contrôle négatif sur base et ancien candidat encore à réaliser ; PR #9 reste brouillon. Prochaine priorité : boucle de réparation et traçabilité de l'approbation humaine.
