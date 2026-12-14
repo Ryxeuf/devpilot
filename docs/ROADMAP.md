@@ -24,3 +24,5 @@ B05-C.3 : recette fonctionnelle rapportée conforme, PR #1 fusionnée. B05-C.4a 
 Recette locale du 10/12/2026 : B05-C.3 et B05-C.4a validés fonctionnellement, 24/24 tests en 0,208 s. B05-C.4b SSE et durcissement restent ouverts.
 
 B05-C.4b1 : transport SSE tamponné et quotas de laboratoire implémentés, recette ouverte. B05-C.4b2 : streaming temps réel, outils structurés et durcissement restent à réaliser.
+
+Recette locale B05-C.4b1 : 32/32 tests réussis en 0,189 s et 9/9 contrôles fonctionnels SSE. B05-C.4b2 reste ouvert. Fusion à confirmer.
