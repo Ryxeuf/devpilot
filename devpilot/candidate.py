@@ -119,7 +119,7 @@ def candidate_diff(worktree,workspace,changed):
     return "".join(result)
 
 
-def run_agent(workspace,evidence,ticket):
+def run_agent(workspace,evidence,ticket,feedback=()):
     executable=shutil.which("opencode")
     if not executable:
         raise ValueError("opencode not found")
@@ -138,6 +138,8 @@ def run_agent(workspace,evidence,ticket):
         thread=threading.Thread(target=server.serve_forever,daemon=True)
         thread.start()
         prompt="Modify only these existing files: "+json.dumps(ticket["allowed_paths"])+". Do not execute commands. Task: "+ticket["objective"]+"\nAcceptance criteria: "+json.dumps(ticket["acceptance_criteria"],ensure_ascii=True)
+        if feedback:
+            prompt += '\nPrevious candidate failed these trusted checks: '+json.dumps(list(feedback))+'. Start from the original base and correct the task. Do not change tests.'
         # Limit regular output files in the sandbox process, not in the host worker.
         boot="import resource\nresource.setrlimit(resource.RLIMIT_FSIZE,(16*1024*1024,16*1024*1024))\n"+BOOT
         argv=["bwrap","--unshare-all","--die-with-parent","--new-session",
@@ -174,11 +176,11 @@ def run_agent(workspace,evidence,ticket):
             server.server_close()
 
 
-def run_candidate(ticket,worktree, *, validate_checks=False):
+def run_candidate(ticket,worktree, *, validate_checks=False, evidence=None, feedback=()):
     if validate_checks:
         from .checks import approve
         approve(ticket)
-    evidence=worktree.parent
+    evidence=worktree.parent if evidence is None else evidence
     before=manifest(worktree,skip_git=True)
     from . import m2_profile
     is_m2=ticket['id']==m2_profile.TICKET
@@ -188,7 +190,7 @@ def run_candidate(ticket,worktree, *, validate_checks=False):
     allowed=selection(ticket,projected)
     workspace=evidence/"workspace"
     copy_workspace(worktree,workspace,projected)
-    run_agent(workspace,evidence,ticket)
+    run_agent(workspace,evidence,ticket,feedback)
     after=manifest(workspace)
     changed=changes(projected,after,allowed)
     if manifest(worktree,skip_git=True)!=before:
@@ -206,7 +208,7 @@ def run_candidate(ticket,worktree, *, validate_checks=False):
     (evidence/"report.md").write_text("# Candidate only\n\nDiff scope and applicability checked. No business checks executed. Human review required.\n")
     if validate_checks:
         if is_m2:
-            return m2_profile.validate_m2(ticket,worktree,workspace,validation)
+            return m2_profile.validate_m2(ticket,worktree,workspace,validation,evidence=evidence)
         from .checks import validate_fixture
-        return validate_fixture(ticket,worktree,workspace,validation)
+        return validate_fixture(ticket,worktree,workspace,validation,evidence=evidence)
     return validation

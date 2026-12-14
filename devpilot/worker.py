@@ -103,15 +103,16 @@ def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experime
                 if git(worktree, 'status', '--porcelain=v1', '--untracked-files=all'):
                     raise RuntimeError('Worktree not clean before simulation')
                 if agent=='opencode':
-                    from .candidate import run_candidate
-                    result=run_candidate(ticket,worktree,validate_checks=validate_checks)
+                    from .repair import execute
+                    result=execute(ticket,worktree,validate_checks,event)
                     event('agent_finished',**result)
                     if git(worktree,'status','--porcelain=v1','--untracked-files=all'):
                         raise RuntimeError('Trusted worktree changed')
                     finish(result['status'])
                     return {'run_id':run_id,'status':result['status'],'worktree':str(worktree),
                             'candidate_diff':str(run_dir/'candidate.diff'),
-                            'execution_enabled':True,'acceptance_verified':result['acceptance_verified']}
+                            'execution_enabled':True,'acceptance_verified':result['acceptance_verified'],
+                            'attempts':len(result['attempts']),'approval_status':result['approval_status']}
                 result = SimulatedAgent().run(ticket, worktree)
                 event('agent_finished', **result)
                 if git(worktree, 'status', '--porcelain=v1', '--untracked-files=all'):
