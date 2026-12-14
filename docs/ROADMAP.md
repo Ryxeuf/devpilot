@@ -44,3 +44,5 @@ PR #6 fusionnée. B06 : worker candidat expérimental implémenté, recette fixt
 B06 : recette nominale worker candidat réussie sur fixture le 14/12/2026, run 2772d7851c4a47b5bbc211eb3b56362f, diff exact et applicable, dépôt source et worktree inchangés. Tests unitaires de la PR #7 non rapportés dans ce retour. B05-F/G et checks indépendants restent ouverts ; aucun usage Archipel autorisé à ce stade.
 
 PR #7 fusionnée, 62 tests rapportés validés. v0.1c : profil de checks statiques fixture et durcissement partiel implémentés ; recette ouverte. Checks Archipel, B05-F/G complets et autocorrection restent ouverts.
+
+PR #8 : recette locale rapportée réussie le 14/12/2026, 70/70 tests en 0,194 s, run 8d3dcbbccebd4f09b66b14bc552bde49 validated, checks statiques fixture/verify PASS, dépôt original propre. Prochaine priorité : profil Archipel de confiance et recette OS B05-F/G, puis premier ticket B03. Pas encore de validation métier générique.
