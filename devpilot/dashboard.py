@@ -23,7 +23,7 @@ MAX_FILE=262144
 ID=re.compile(r"[a-f0-9]{32}")
 CSS="""*{box-sizing:border-box}body{margin:0;background:#101722;color:#e4e9f1;font:15px system-ui,sans-serif}main{max-width:1200px;margin:auto;padding:24px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #344255;padding-bottom:16px}h1{font-size:25px;margin:0}h2{font-size:19px;margin-top:30px}h3{font-size:16px}a{color:#8ed4ff}small,.muted{color:#a7b6c8}nav{display:flex;flex-wrap:wrap;gap:16px;margin:18px 0}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}.card{background:#1b2635;border:1px solid #344255;border-radius:10px;padding:16px}.number{font-size:26px;font-weight:650}.scroll{overflow:auto;border:1px solid #344255;border-radius:8px}table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:10px 12px;border-bottom:1px solid #344255;vertical-align:top}th{background:#1b2635}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b111a;padding:14px;border:1px solid #344255;border-radius:8px;font-size:12px}.pill{display:inline-block;padding:3px 8px;border:1px solid #52647a;border-radius:20px}.good{color:#8ee1b3}.bad{color:#ffb4a9}.warn{color:#f5d17c}footer{margin-top:30px;color:#a7b6c8}@media(max-width:600px){main{padding:14px}td,th{padding:8px}h1{font-size:22px}}"""
 
-CSS += """ .kanban{display:grid;grid-template-columns:repeat(5,minmax(180px,1fr));gap:10px;overflow-x:auto}.lane{background:#1b2635;border-radius:10px;padding:12px;min-width:0}.lane h3{margin:0 0 12px}.ticket{border:1px solid #344255;background:#101722;border-radius:8px;padding:10px;margin-bottom:8px;overflow-wrap:anywhere}.ticket p{margin:7px 0}.filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0}.filters label{display:grid;gap:5px}.filters input,.filters select,button{background:#1b2635;color:#e4e9f1;border:1px solid #52647a;padding:8px;border-radius:6px;max-width:100%}.activity{display:grid;grid-template-columns:minmax(100px,160px) 1fr;gap:8px;margin:9px 0}meter{width:100%;height:18px}@media(max-width:600px){.kanban{grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}.filters label{width:100%}.lane{padding:9px}}"""
+CSS += """ .timeline{border-left:2px solid #52647a;padding-left:22px;list-style:disc}.timeline li{padding:5px 0}.timeline p{margin:4px 0}.kanban{display:grid;grid-template-columns:repeat(5,minmax(180px,1fr));gap:10px;overflow-x:auto}.lane{background:#1b2635;border-radius:10px;padding:12px;min-width:0}.lane h3{margin:0 0 12px}.ticket{border:1px solid #344255;background:#101722;border-radius:8px;padding:10px;margin-bottom:8px;overflow-wrap:anywhere}.ticket p{margin:7px 0}.filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0}.filters label{display:grid;gap:5px}.filters input,.filters select,button{background:#1b2635;color:#e4e9f1;border:1px solid #52647a;padding:8px;border-radius:6px;max-width:100%}.activity{display:grid;grid-template-columns:minmax(100px,160px) 1fr;gap:8px;margin:9px 0}meter{width:100%;height:18px}@media(max-width:600px){.kanban{grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}.filters label{width:100%}.lane{padding:9px}}"""
 
 def e(value):
     return escape(str(value if value is not None else "—"),quote=True)
@@ -122,7 +122,7 @@ def render(data,extra="",filters=None):
     runs=data["runs"]
     pubs=data["publications"]
     cards=[("Service",pill(s.get("status"))),("Tickets affichés",e(len(q))),("Terminés",e(sum(x["status"]=="done" for x in q))),("Runs affichés",e(len(runs))),("Publications",e(len(pubs)))]
-    body='<nav><a href="#backlog">Backlog</a><a href="#runs">Runs / Review</a><a href="#publications">PR / CI</a></nav><div class="cards">'+''.join('<div class="card"><small>'+e(k)+'</small><div class="number">'+v+'</div></div>' for k,v in cards)+'</div>'
+    body='<nav><a href="/live">Suivi en cours</a><a href="#backlog">Backlog</a><a href="#runs">Runs / Review</a><a href="#publications">PR / CI</a></nav><div class="cards">'+''.join('<div class="card"><small>'+e(k)+'</small><div class="number">'+v+'</div></div>' for k,v in cards)+'</div>'
     body+='<p class="muted">Dernier cycle terminé : '+e(s.get("finished_at"))+' · Exécution : '+e(s.get("execution_enabled"))+' · Écritures distantes : '+e(s.get("remote_writes"))+'</p>'
     body+=board(q,filters)+stats_panel(runs)
     body+='<h2 id="runs">Runs et revues</h2>'+table(["Run","Ticket","État","Revue","Début","Fin"],[[link_run(x["id"]),e(x["ticket_id"]),pill(x["status"]),pill(x["review"]),e(x["started_at"]),e(x["finished_at"])] for x in runs])
@@ -131,7 +131,8 @@ def render(data,extra="",filters=None):
 
 def render_detail(data,extra=""):
     r=data["run"]
-    body="<h2>"+e(r["ticket_id"])+"</h2><p>"+e(r["id"])+" · "+pill(r["status"])+"</p>"
+    body='<p><a href="/live/'+e(r["id"])+'">Suivre la chronologie</a></p>'
+    body+="<h2>"+e(r["ticket_id"])+"</h2><p>"+e(r["id"])+" · "+pill(r["status"])+"</p>"
     body+="<p>Début : "+e(r["started_at"])+" · Fin : "+e(r["finished_at"])+"</p>"
     from .dashboard_views import budget_panel
     body+=budget_panel(data["evidence"])
@@ -213,6 +214,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400,"Invalid filters")
             if path=="/style.css" and not parsed.query:
                 return self.send(200,CSS,"text/css; charset=utf-8")
+            live=re.fullmatch(r"/live(?:/([a-f0-9]{32}))?",path)
+            if live and not parsed.query:
+                from . import live_view
+                observed=live_view.observe(self.server.root,live[1])
+                if observed is not None:
+                    return self.send(200,live_view.render(observed,live[1]),"text/html; charset=utf-8")
+                return self.send(404,"Not found")
             if path=="/":
                 from .web_admin import projects_panel
                 return self.send(200,render(snapshot(self.server.root),projects_panel(self.server.root,self.server.csrf),selected),"text/html; charset=utf-8")
