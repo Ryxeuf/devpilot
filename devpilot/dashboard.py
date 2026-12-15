@@ -15,6 +15,7 @@ import re
 import secrets
 import sqlite3
 import stat
+import subprocess
 
 LIMIT=200
 MAX_FILE=262144
@@ -108,9 +109,9 @@ def table(headers,body):
     return '<div class="scroll"><table><thead><tr>'+''.join("<th>"+e(h)+"</th>" for h in headers)+"</tr></thead><tbody>"+("".join("<tr>"+"".join("<td>"+cell+"</td>" for cell in row)+"</tr>" for row in body) or '<tr><td colspan="'+str(len(headers))+'">Aucune donnée</td></tr>')+"</tbody></table></div>"
 
 def page(title,body):
-    return ('<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+e(title)+' — DevPilot</title><link rel="stylesheet" href="/style.css"></head><body><main><header><div><h1>DevPilot</h1><small>Console locale · lecture seule</small></div><a href="/">Actualiser / accueil</a></header>'+body+'<footer>Observations locales, potentiellement anciennes. Aucune action distante depuis cette interface.</footer></main></body></html>')
+    return ('<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+e(title)+' — DevPilot</title><link rel="stylesheet" href="/style.css"></head><body><main><header><div><h1>DevPilot</h1><small>Console locale · actions selon configuration</small></div><a href="/">Actualiser / accueil</a></header>'+body+'<footer>Observations locales, potentiellement anciennes. Aucune publication ni fusion GitHub depuis cette interface.</footer></main></body></html>')
 
-def render(data):
+def render(data,extra=""):
     s=data["service"]
     q=data["queue"]
     runs=data["runs"]
@@ -121,15 +122,15 @@ def render(data):
     body+='<h2 id="backlog">Backlog</h2>'+table(["Issue","Priorité","Dépendances","État","Run"],[[e(x["number"]),e(x["priority"]),e(x["deps"]),pill(x["status"]),link_run(x["run_id"])] for x in q])
     body+='<h2 id="runs">Runs et revues</h2>'+table(["Run","Ticket","État","Revue","Début","Fin"],[[link_run(x["id"]),e(x["ticket_id"]),pill(x["status"]),pill(x["review"]),e(x["started_at"]),e(x["finished_at"])] for x in runs])
     body+='<h2 id="publications">Publications et CI</h2>'+table(["Run","PR","Commit","Publication","CI","Observation"],[[link_run(x["run_id"]),e(x["pr_number"]),e(x["commit_sha"][:12]),pill(x["status"]),pill(x["ci"]),e(x["observed_at"])] for x in pubs])
-    return page("Dashboard",body)
+    return page("Dashboard",extra+body)
 
-def render_detail(data):
+def render_detail(data,extra=""):
     r=data["run"]
     body="<h2>"+e(r["ticket_id"])+"</h2><p>"+e(r["id"])+" · "+pill(r["status"])+"</p>"
     body+="<p>Début : "+e(r["started_at"])+" · Fin : "+e(r["finished_at"])+"</p>"
     for name,value in data["evidence"].items():
         body+="<h3>"+e(name)+"</h3><pre>"+e(value)+"</pre>"
-    return page("Run",body)
+    return page("Run",body+extra)
 
 def token(root):
     path=root/"dashboard.token"
@@ -165,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("X-Frame-Options","DENY")
         self.send_header("Referrer-Policy","no-referrer")
-        self.send_header("Content-Security-Policy","default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.send_header("Content-Security-Policy","default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         if challenge:
             self.send_header("WWW-Authenticate",'Basic realm="DevPilot", charset="UTF-8"')
         self.end_headers()
@@ -197,18 +198,56 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=="/style.css":
                 return self.send(200,CSS,"text/css; charset=utf-8")
             if self.path=="/":
-                return self.send(200,render(snapshot(self.server.root)),"text/html; charset=utf-8")
+                from .web_admin import projects_panel
+                return self.send(200,render(snapshot(self.server.root),projects_panel(self.server.root,self.server.csrf)),"text/html; charset=utf-8")
+            project=re.fullmatch(r"/projects/([a-z][a-z0-9-]{0,39})",self.path)
+            if project:
+                from .web_admin import project_page
+                content=project_page(self.server.root,project[1],self.server.csrf)
+                if content is not None:
+                    return self.send(200,content,"text/html; charset=utf-8")
             match=re.fullmatch(r"/runs/([a-f0-9]{32})",self.path)
             if match:
                 detail=run_detail(self.server.root,match[1])
                 if detail:
-                    return self.send(200,render_detail(detail),"text/html; charset=utf-8")
+                    from .web_admin import review_form
+                    extra=review_form(self.server.root,detail,self.server.csrf) if self.server.csrf else ""
+                    return self.send(200,render_detail(detail,extra),"text/html; charset=utf-8")
             return self.send(404,"Not found")
         except (OSError,ValueError,TypeError,KeyError,sqlite3.Error):
             return self.send(503,"Local snapshot unavailable")
     def deny(self):
         return self.send(405,"Read-only dashboard")
-    do_POST=do_PUT=do_DELETE=do_PATCH=do_OPTIONS=do_CONNECT=do_TRACE=do_HEAD=deny
+    def do_POST(self):
+        if not self.server.csrf:
+            return self.deny()
+        hosts=self.headers.get_all("Host")
+        origins=self.headers.get_all("Origin")
+        if (ipaddress.ip_address(self.client_address[0]) not in self.server.network
+                or not hosts or len(hosts)!=1 or hosts[0] not in self.server.allowed_hosts
+                or origins!=[self.server.scheme+"://"+hosts[0]]):
+            return self.send(403,"Forbidden origin or host")
+        if not self.authorized():
+            return self.send(401,"Authentication required",challenge=True)
+        if self.path!="/admin":
+            return self.send(404,"Not found")
+        lengths=self.headers.get_all("Content-Length")
+        if (self.headers.get_all("Transfer-Encoding") or not lengths or len(lengths)!=1
+                or not re.fullmatch(r"[0-9]{1,4}",lengths[0]) or not 1<=int(lengths[0])<=8192
+                or self.headers.get_all("Content-Type")!=["application/x-www-form-urlencoded"]):
+            return self.send(400,"Invalid form framing")
+        try:
+            from .web_admin import parse_form,action
+            raw=self.rfile.read(int(lengths[0]))
+            if len(raw)!=int(lengths[0]):
+                raise ValueError("incomplete body")
+            result=action(self.server.root,parse_form(raw),self.server.csrf)
+            return self.send(200,page("Action enregistrée","<h2>Action traitée</h2><pre>"+e(json.dumps(result,indent=2))+"</pre>"),"text/html; charset=utf-8")
+        except PermissionError:
+            return self.send(403,"Forbidden action")
+        except (OSError,ValueError,TypeError,KeyError,sqlite3.Error,subprocess.SubprocessError):
+            return self.send(409,"Action refusée ou indisponible; vérifier le statut avant de réessayer.")
+    do_PUT=do_DELETE=do_PATCH=do_OPTIONS=do_CONNECT=do_TRACE=do_HEAD=deny
 
 PRIVATE_NETWORKS=tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
 
@@ -229,7 +268,7 @@ def network_config(host,lan_cidr=None,*,allow_insecure_lan=False,tls=False):
         raise ValueError("LAN requires TLS or explicit --allow-insecure-lan (plaintext risk)")
     return network
 
-def server(state,port=8765,*,host="127.0.0.1",lan_cidr=None,allow_insecure_lan=False,tls_cert=None,tls_key=None):
+def server(state,port=8765,*,host="127.0.0.1",lan_cidr=None,allow_insecure_lan=False,tls_cert=None,tls_key=None,enable_admin=False):
     if type(port) is not int or not 0<=port<=65535:
         raise ValueError("invalid dashboard port")
     if bool(tls_cert)!=bool(tls_key):
@@ -240,12 +279,15 @@ def server(state,port=8765,*,host="127.0.0.1",lan_cidr=None,allow_insecure_lan=F
         context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version=ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(tls_cert,tls_key)
+    if enable_admin and host!="127.0.0.1" and context is None:
+        raise ValueError("administration requires HTTPS on LAN or loopback with SSH tunnel")
     root=Path(state).resolve(strict=True)
     password=token(root)
     http=HTTPServer((host,port),Handler)
     try:
         http.root=root
         http.password=password
+        http.csrf=secrets.token_urlsafe(32) if enable_admin else None
         http.network=network
         http.scheme="https" if context else "http"
         http.allowed_hosts={f"{host}:{http.server_port}"}

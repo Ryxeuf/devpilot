@@ -75,6 +75,7 @@ def main():
     dashboard.add_argument("--allow-insecure-lan",action="store_true")
     dashboard.add_argument("--tls-cert",type=Path)
     dashboard.add_argument("--tls-key",type=Path)
+    dashboard.add_argument("--enable-admin",action="store_true",help="Enable local sync and candidate review; LAN requires TLS")
     lab = sub.add_parser("lab")
     lab.add_argument("name", choices=("ollama", "inference", "streaming", "live", "opencode", "opencode-read", "opencode-edit"))
     lab.add_argument("--state-dir", type=Path, default=Path.home()/".local/state/devpilot/labs")
@@ -104,7 +105,7 @@ def main():
     if args.command=="dashboard":
         from .dashboard import serve
         try:
-            return serve(args.state_dir,args.port,host=args.host,lan_cidr=args.lan_cidr,allow_insecure_lan=args.allow_insecure_lan,tls_cert=args.tls_cert,tls_key=args.tls_key)
+            return serve(args.state_dir,args.port,host=args.host,lan_cidr=args.lan_cidr,allow_insecure_lan=args.allow_insecure_lan,tls_cert=args.tls_cert,tls_key=args.tls_key,enable_admin=args.enable_admin)
         except (OSError,ValueError) as exc:
             print(f"Dashboard blocked: {exc}",file=sys.stderr)
             return 1
