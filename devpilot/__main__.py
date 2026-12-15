@@ -57,10 +57,26 @@ def main():
     ci.add_argument("--state-dir",required=True,type=Path)
     ci.add_argument("--polls",type=int,default=1)
     ci.add_argument("--interval",type=int,default=10)
+    service=sub.add_parser("service",help="Local persistent supervisor")
+    service.add_argument("action",choices=("once","run","status"))
+    service.add_argument("--state-dir",required=True,type=Path)
+    service.add_argument("--interval",type=int,default=60)
+    service.add_argument("--execute-work",action="store_true",help="Execute already locally authorized tickets")
     lab = sub.add_parser("lab")
     lab.add_argument("name", choices=("ollama", "inference", "streaming", "live", "opencode", "opencode-read", "opencode-edit"))
     lab.add_argument("--state-dir", type=Path, default=Path.home()/".local/state/devpilot/labs")
     args = parser.parse_args()
+    if args.command=="service":
+        from .service import once,serve,status,ERRORS
+        try:
+            if args.action=="run":
+                return serve(args.state_dir,interval=args.interval,execute_work=args.execute_work)
+            result=status(args.state_dir) if args.action=="status" else once(args.state_dir,execute_work=args.execute_work)
+            print(json.dumps(result,indent=2))
+            return 1 if result.get("status")=="blocked" else 0
+        except ERRORS as exc:
+            print(f"Service blocked: {exc}",file=sys.stderr)
+            return 1
     if args.command=="ci":
         import sqlite3
         import subprocess
