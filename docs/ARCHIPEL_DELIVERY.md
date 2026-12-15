@@ -1,0 +1,21 @@
+# Archipel delivery — MVP backlog
+
+
+15/12/2026 — DevPilot PR #30 merged 773cd50; Archipel maintainer follow-up #10 merged 9a05412. PR #31 moves focus to actual Archipel MVP delivery. Static audit of main 9a05412 finds M2.2.4c existing interpolation, lightweight position polls, full snapshot sync, map cache and HUD FPS; simulated canvas motion test does not measure browser rendering. Six framing issues created in Archipel #11–16; roadmap/documentation PR #17 at 530d82b. Priorities: PERF-01 instrumentation, PERF-02 real baseline, PERF-03 measured optimization, GEO-01 authority audit, GEO-02 coherent geography, SIM-01 continuity audit. These are unlabelled framing issues, not executable DevPilot tickets. No authorization, worker changes or measurements. Next prepare independent PERF-01 oracle, exact local policy and executable envelope after roadmap merge. Actual browser performance remains unmeasured. Keep human review and remote write gates. Existing supervisor observe-only. Future improvement: expose planning backlog separately from executable queue, reconcile CI ledger presentation, adaptive scheduling, incident qualification.
+
+## Delivery protocol
+
+1. Select one narrowly scoped ticket with explicit contract and independent test. Prepare trusted test in separate maintainer PR. Establish negative baseline (where appropriate) and green regressions on exact merged base.
+2. Convert framing issue to strict devpilot envelope, label only after review; local authorization still mandatory. Pin exact base and local check policy; no agent access to test/CI writes. Sequential tickets must be rebased and reauthorized on fresh main.
+3. Execute bounded worker, inspect evidence and real browser results as applicable. Approve exact candidate only after acceptance; use guarded publish/merge and reconcile. Add new oracle to required CI separately if preparation needs a red test.
+4. Keep source records, existing design history, version/tag rules and explicit human gates. Do not equate imported tickets with approved work.
+
+## References
+
+- https://github.com/Ryxeuf/archipel/pull/17
+- https://github.com/Ryxeuf/archipel/issues/11
+- https://github.com/Ryxeuf/archipel/issues/12
+- https://github.com/Ryxeuf/archipel/issues/13
+- https://github.com/Ryxeuf/archipel/issues/14
+- https://github.com/Ryxeuf/archipel/issues/15
+- https://github.com/Ryxeuf/archipel/issues/16
