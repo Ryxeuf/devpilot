@@ -39,9 +39,11 @@ class OpenCodeAgent:
         raise ValueError('OpenCode execution is disabled pending isolation acceptance')
 
 
-def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experimental=False, validate_checks=False, budget=None, approved_base=None, policy_path=None, expected_policy_sha256=None, reserved_run_id=None):
+def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experimental=False, validate_checks=False, budget=None, approved_base=None, policy_path=None, expected_policy_sha256=None, reserved_run_id=None, retry_context=None):
     """Run one approved ticket against a pinned local commit, retaining evidence."""
     ticket = validate(ticket)
+    if retry_context is not None and (agent!='opencode' or ticket.get('profile')!='local-registry' or not validate_checks or not reserved_run_id):
+        raise ValueError('retry context requires reserved generic execution')
     if reserved_run_id is not None and not re.fullmatch(r'[a-f0-9]{32}',reserved_run_id):
         raise ValueError('invalid reservation ID')
     if agent not in ('simulated','opencode') or (agent=='opencode' and not allow_experimental):
@@ -119,8 +121,10 @@ def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experime
                 if git(worktree, 'status', '--porcelain=v1', '--untracked-files=all'):
                     raise RuntimeError('Worktree not clean before simulation')
                 if agent=='opencode':
+                    if retry_context is not None:
+                        event('retry_context',**retry_context)
                     from .repair import execute
-                    result=execute(ticket,worktree,validate_checks,event,budget=budget,**({'policy':policy} if policy is not None else {}))
+                    result=execute(ticket,worktree,validate_checks,event,budget=budget,**({'policy':policy} if policy is not None else {}),**({'initial_feedback':(retry_context['diagnostic'],)} if retry_context is not None else {}))
                     event('agent_finished',**result)
                     if git(worktree,'status','--porcelain=v1','--untracked-files=all'):
                         raise RuntimeError('Trusted worktree changed')

@@ -171,6 +171,10 @@ def _dispatch(state):
                 db.execute("UPDATE queue SET status='pending',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL,error=? WHERE number=?",(str(exc)[:2000],row["number"]))
                 return {"status":"reauthorize","number":row["number"],"reason":str(exc)}
         reservation=uuid.uuid4().hex
+        from .retry import reserve_feedback
+        retry_context=reserve_feedback(db,row,reservation)
+        if retry_context is not None:
+            options["retry_context"]=retry_context
         db.execute("UPDATE queue SET status='running',reservation=?,run_id=NULL,error=NULL WHERE number=?",(reservation,row["number"]))
     try:
         result=run_once(json.loads(row["payload"])["ticket"],row["repo"],row["base"],state,
