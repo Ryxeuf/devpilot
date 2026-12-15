@@ -25,12 +25,12 @@ def baseline(ticket,worktree,evidence):
             raise ValueError("baseline regression suite failed: "+name)
 
 
-def execute(ticket,worktree,validate_checks,event, *, budget=None, policy=None):
+def execute(ticket,worktree,validate_checks,event, *, budget=None, policy=None, initial_feedback=()):
     root=worktree.parent
     limit=ticket["max_attempts"] if validate_checks else 1
     if validate_checks and policy is None:
         baseline(ticket,worktree,root)
-    feedback=()
+    feedback=tuple(initial_feedback)
     history=[]
     for number in range(1,limit+1):
         evidence=root/("attempt-%02d"%number)

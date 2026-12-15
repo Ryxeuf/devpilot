@@ -139,7 +139,7 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None):
         thread.start()
         prompt="Modify only these existing files: "+json.dumps(ticket["allowed_paths"])+". Do not execute commands. Task: "+ticket["objective"]+"\nAcceptance criteria: "+json.dumps(ticket["acceptance_criteria"],ensure_ascii=True)
         if feedback:
-            prompt += '\nPrevious candidate failed these trusted checks: '+json.dumps(list(feedback))+'. Start from the original base and correct the task. Do not change tests.'
+            prompt += '\nPrevious attempt feedback (check identifiers or human-reviewed diagnostic): '+json.dumps(list(feedback))+'. Start from the original base and correct the task. Do not change tests.'
         # Limit regular output files in the sandbox process, not in the host worker.
         boot="import resource\nresource.setrlimit(resource.RLIMIT_FSIZE,(16*1024*1024,16*1024*1024))\n"+BOOT
         argv=["bwrap","--unshare-all","--die-with-parent","--new-session",

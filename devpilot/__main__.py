@@ -35,13 +35,15 @@ def main():
     review.add_argument("--decision",required=True,choices=("approved","rejected"))
     review.add_argument("--note",required=True)
     queue=sub.add_parser("queue")
-    queue.add_argument("action",choices=("sync","list","authorize","next","drain","recover"))
+    queue.add_argument("action",choices=("sync","list","authorize","next","drain","recover","retry","history"))
     queue.add_argument("--state-dir",required=True,type=Path)
     queue.add_argument("--number",type=int)
     queue.add_argument("--digest")
     queue.add_argument("--repo",type=Path)
     queue.add_argument("--base")
     queue.add_argument("--check-policy",type=Path)
+    queue.add_argument("--previous-run")
+    queue.add_argument("--diagnostic")
     queue.add_argument("--limit",type=int,default=5)
     pub=sub.add_parser("publication")
     pub.add_argument("action",choices=("prepare","observe","plan","reconcile","protection","publish"))
@@ -92,6 +94,12 @@ def main():
                 if not all((args.number,args.digest,args.repo,args.base)):
                     raise ValueError("authorize requires number, digest, repo and base")
                 result=q.authorize(args.state_dir,args.number,args.digest,args.repo,args.base,args.check_policy)
+            elif args.action=="retry":
+                from .retry import retry
+                result=retry(args.state_dir,args.number,args.previous_run,args.digest,args.diagnostic)
+            elif args.action=="history":
+                from .retry import history
+                result=history(args.state_dir)
             elif args.action=="drain":
                 result=q.drain(args.state_dir,args.limit)
             elif args.action=="recover":
