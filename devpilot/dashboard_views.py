@@ -54,7 +54,7 @@ def board(rows,f,slug="archipel"):
         if not states:
             continue
         items=[r for r in selected if r["status"] in states]
-        body+='<section class="lane"><h3>'+e(label)+' <small>'+str(len(items))+'</small></h3>'
+        body+='<details class="lane"'+(' open' if items else '')+'><summary><strong>'+e(label)+'</strong> <small>'+str(len(items))+'</small></summary>'
         for row in items:
             body+='<article class="ticket"><small>#'+e(row["number"])+' · Priorité '+e(row["priority"])+'</small><p><strong>'+e(row["ticket_id"] or "Ticket "+str(row["number"]))+'</strong></p><p>'+e(row["objective"])+'</p>'+pill(row["status"])
             if row.get("run_id"):
@@ -62,7 +62,7 @@ def board(rows,f,slug="archipel"):
             body+='</article>'
         if not items:
             body+='<p class="muted">Aucun ticket</p>'
-        body+='</section>'
+        body+='</details>'
     return body+'</div>'
 
 def duration(run):

@@ -96,7 +96,7 @@ def render(data,run_id=None):
     if not data["runs"]:
         body+='<p>Aucun run enregistré en cours.</p>'
     # Refresh only observation pages, never review forms or administrative POST.
-    html=page("Suivi",body)
+    html=page("Suivi",body,"runs")
     if run_id is None or any(x["run"]["status"]=="running" for x in data["runs"]):
         html=html.replace('</head>','<meta http-equiv="refresh" content="5"></head>',1)
     return html

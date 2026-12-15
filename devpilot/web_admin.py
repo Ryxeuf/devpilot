@@ -50,19 +50,24 @@ def projects_panel(root,csrf=None):
         data.append([label,e(p["remote"]),e("historique" if slug=="archipel" else "observation"),sync])
     return "<h2>Projets</h2>"+table(["Projet","Dépôt","Mode","Action"],data)
 
+def project_picker(root,slug):
+    from .dashboard import rows,e
+    slugs=["archipel"]+[p["slug"] for p in rows(root,"projects.sqlite3","projects","SELECT slug FROM projects ORDER BY slug LIMIT 20")]
+    return '<div class="project-picker" aria-label="Choisir un projet">'+''.join('<a class="action-link" href="/projects/'+e(p)+'"'+(' aria-current="page"' if p==slug else '')+'>'+e(p)+'</a>' for p in slugs if re.fullmatch(r"[a-z][a-z0-9-]{0,39}",p))+'</div>'
+
 def project_page(root,slug,csrf=None,filters=None):
     from .dashboard_views import board
     filters=filters or {"q":"","status":"","priority":""}
     from .dashboard import rows,e,table,pill,page,render,snapshot
     if slug=="archipel":
-        return render(snapshot(root),projects_panel(root,csrf),filters)
+        return render(snapshot(root),project_picker(root,slug),filters)
     found=rows(root,"projects.sqlite3","projects","SELECT slug,remote,enabled FROM projects WHERE slug=?",(slug,))
     if not found:
         return None
     issues=rows(root,"projects.sqlite3","project_issues","SELECT number,priority,deps,status,payload FROM project_issues WHERE slug=? ORDER BY priority DESC,number LIMIT 200",(slug,))
     body="<h2>"+e(found[0]["remote"])+"</h2><p>Observation uniquement</p>"
     body+=board(issues,filters,slug)
-    return page("Projet",projects_panel(root,csrf)+body)
+    return page("Backlog",project_picker(root,slug)+body,"backlog",slug)
 
 def review_form(root,data,csrf):
     from .dashboard import rows,e

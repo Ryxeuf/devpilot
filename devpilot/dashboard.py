@@ -25,6 +25,9 @@ CSS="""*{box-sizing:border-box}body{margin:0;background:#101722;color:#e4e9f1;fo
 
 CSS += """ .timeline{border-left:2px solid #52647a;padding-left:22px;list-style:disc}.timeline li{padding:5px 0}.timeline p{margin:4px 0}.kanban{display:grid;grid-template-columns:repeat(5,minmax(180px,1fr));gap:10px;overflow-x:auto}.lane{background:#1b2635;border-radius:10px;padding:12px;min-width:0}.lane h3{margin:0 0 12px}.ticket{border:1px solid #344255;background:#101722;border-radius:8px;padding:10px;margin-bottom:8px;overflow-wrap:anywhere}.ticket p{margin:7px 0}.filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0}.filters label{display:grid;gap:5px}.filters input,.filters select,button{background:#1b2635;color:#e4e9f1;border:1px solid #52647a;padding:8px;border-radius:6px;max-width:100%}.activity{display:grid;grid-template-columns:minmax(100px,160px) 1fr;gap:8px;margin:9px 0}meter{width:100%;height:18px}@media(max-width:600px){.kanban{grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}.filters label{width:100%}.lane{padding:9px}}"""
 
+from .dashboard_layout import CSS as LAYOUT_CSS
+CSS += LAYOUT_CSS
+
 def e(value):
     return escape(str(value if value is not None else "—"),quote=True)
 
@@ -111,23 +114,15 @@ def link_run(value):
 def table(headers,body):
     return '<div class="scroll"><table><thead><tr>'+''.join("<th>"+e(h)+"</th>" for h in headers)+"</tr></thead><tbody>"+("".join("<tr>"+"".join("<td>"+cell+"</td>" for cell in row)+"</tr>" for row in body) or '<tr><td colspan="'+str(len(headers))+'">Aucune donnée</td></tr>')+"</tbody></table></div>"
 
-def page(title,body):
-    return ('<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+e(title)+' — DevPilot</title><link rel="stylesheet" href="/style.css"></head><body><main><header><div><h1>DevPilot</h1><small>Console locale · actions selon configuration</small></div><a href="/">Actualiser / accueil</a></header>'+body+'<footer>Observations locales, potentiellement anciennes. Aucune publication ni fusion GitHub depuis cette interface.</footer></main></body></html>')
+def page(title,body,active="home",project="archipel"):
+    from .dashboard_layout import shell
+    return shell(title,body,active,project)
 
 def render(data,extra="",filters=None):
-    from .dashboard_views import board,stats_panel
+    # Legacy helper retained for project backlog and any existing direct callers.
+    from .dashboard_views import board
     filters=filters or {"q":"","status":"","priority":""}
-    s=data["service"]
-    q=data["queue"]
-    runs=data["runs"]
-    pubs=data["publications"]
-    cards=[("Service",pill(s.get("status"))),("Tickets affichés",e(len(q))),("Terminés",e(sum(x["status"]=="done" for x in q))),("Runs affichés",e(len(runs))),("Publications",e(len(pubs)))]
-    body='<nav><a href="/live">Suivi en cours</a><a href="#backlog">Backlog</a><a href="#runs">Runs / Review</a><a href="#publications">PR / CI</a></nav><div class="cards">'+''.join('<div class="card"><small>'+e(k)+'</small><div class="number">'+v+'</div></div>' for k,v in cards)+'</div>'
-    body+='<p class="muted">Dernier cycle terminé : '+e(s.get("finished_at"))+' · Exécution : '+e(s.get("execution_enabled"))+' · Écritures distantes : '+e(s.get("remote_writes"))+'</p>'
-    body+=board(q,filters)+stats_panel(runs)
-    body+='<h2 id="runs">Runs et revues</h2>'+table(["Run","Ticket","État","Revue","Début","Fin"],[[link_run(x["id"]),e(x["ticket_id"]),pill(x["status"]),pill(x["review"]),e(x["started_at"]),e(x["finished_at"])] for x in runs])
-    body+='<h2 id="publications">Publications et CI</h2>'+table(["Run","PR","Commit","Publication","CI","Observation"],[[link_run(x["run_id"]),e(x["pr_number"]),e(x["commit_sha"][:12]),pill(x["status"]),pill(x["ci"]),e(x["observed_at"])] for x in pubs])
-    return page("Dashboard",extra+body)
+    return page("Backlog",extra+board(data["queue"],filters),"backlog")
 
 def render_detail(data,extra=""):
     r=data["run"]
@@ -137,8 +132,8 @@ def render_detail(data,extra=""):
     from .dashboard_views import budget_panel
     body+=budget_panel(data["evidence"])
     for name,value in data["evidence"].items():
-        body+="<h3>"+e(name)+"</h3><pre>"+e(value)+"</pre>"
-    return page("Run",body+extra)
+        body+='<details class="evidence"'+(' open' if name=="candidate.diff" else '')+'> <summary>'+e(name)+"</summary><pre>"+e(value)+"</pre></details>"
+    return page("Run",body+extra,"runs")
 
 def token(root):
     path=root/"dashboard.token"
@@ -222,8 +217,25 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(200,live_view.render(observed,live[1]),"text/html; charset=utf-8")
                 return self.send(404,"Not found")
             if path=="/":
+                from .dashboard_layout import overview
+                if parsed.query:
+                    from .web_admin import project_page
+                    return self.send(200,project_page(self.server.root,"archipel",self.server.csrf,selected),"text/html; charset=utf-8")
+                return self.send(200,overview(snapshot(self.server.root)),"text/html; charset=utf-8")
+            if path=="/resources" and not parsed.query:
+                from .resources import render as render_resources
+                history,error=self.server.monitor.snapshot()
+                return self.send(200,render_resources(history,error),"text/html; charset=utf-8")
+            views={"/runs":"runs","/publications":"publications","/statistics":"stats"}
+            if path in views and not parsed.query:
+                from .dashboard_layout import screen
+                return self.send(200,screen(snapshot(self.server.root),views[path]),"text/html; charset=utf-8")
+            if path=="/administration" and not parsed.query:
                 from .web_admin import projects_panel
-                return self.send(200,render(snapshot(self.server.root),projects_panel(self.server.root,self.server.csrf),selected),"text/html; charset=utf-8")
+                mode="Administration activée" if self.server.csrf else "Lecture seule"
+                body="<p>"+e(mode)+"</p>"+projects_panel(self.server.root,self.server.csrf)
+                body+='<p class="muted">Les projets supplémentaires sont en observation uniquement. Autorisation et déclenchement via CLI.</p>'
+                return self.send(200,page("Projets et administration",body,"admin"),"text/html; charset=utf-8")
             project=re.fullmatch(r"/projects/([a-z][a-z0-9-]{0,39})",path)
             if project:
                 from .web_admin import project_page
@@ -309,6 +321,8 @@ def server(state,port=8765,*,host="127.0.0.1",lan_cidr=None,allow_insecure_lan=F
     password=token(root)
     http=HTTPServer((host,port),Handler)
     try:
+        from .resources import Monitor
+        http.monitor=Monitor(root)
         http.root=root
         http.password=password
         http.csrf=secrets.token_urlsafe(32) if enable_admin else None
@@ -331,8 +345,11 @@ def serve(state,port=8765,**kwargs):
         if http.scheme=="http" and not http.server_address[0].startswith("127."):
             print("WARNING: LAN HTTP is unencrypted; use only a trusted private network.",flush=True)
         print("Username: devpilot; password in dashboard.token",flush=True)
+        http.monitor.start()
         try:
             http.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            http.monitor.close()
     return 0
