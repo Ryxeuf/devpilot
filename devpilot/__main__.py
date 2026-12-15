@@ -25,6 +25,7 @@ def main():
     run.add_argument("--token-budget",type=int,default=8192)
     run.add_argument("--session-seconds",type=int,default=600)
     run.add_argument("--approved-base",help="Explicit locally reviewed SHA; M2 only")
+    run.add_argument("--check-policy",type=Path,help="Explicit trusted local registry JSON")
     listing=sub.add_parser("runs")
     listing.add_argument("--state-dir",required=True,type=Path)
     review=sub.add_parser("review")
@@ -131,7 +132,7 @@ def main():
         try:
             from .budget import Budget
             budget=Budget(args.max_calls,args.token_budget,args.session_seconds)
-            result = run_once(ticket, args.repo, args.base, args.state_dir, args.agent, allow_experimental=args.allow_experimental, validate_checks=args.validate_checks,budget=budget,approved_base=args.approved_base)
+            result = run_once(ticket, args.repo, args.base, args.state_dir, args.agent, allow_experimental=args.allow_experimental, validate_checks=args.validate_checks,budget=budget,approved_base=args.approved_base,policy_path=args.check_policy)
         except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
             print(f"Run blocked or failed: {exc}", file=sys.stderr)
             return 1

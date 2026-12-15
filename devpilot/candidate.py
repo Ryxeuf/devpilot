@@ -176,8 +176,10 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None):
             server.server_close()
 
 
-def run_candidate(ticket,worktree, *, validate_checks=False, evidence=None, feedback=(), budget=None):
-    if validate_checks:
+def run_candidate(ticket,worktree, *, validate_checks=False, evidence=None, feedback=(), budget=None, policy=None):
+    if ticket.get("profile")=="local-registry" and (policy is None or not validate_checks):
+        raise ValueError("local policy and independent checks required")
+    if validate_checks and policy is None:
         from .checks import approve
         approve(ticket)
     evidence=worktree.parent if evidence is None else evidence
@@ -187,7 +189,7 @@ def run_candidate(ticket,worktree, *, validate_checks=False, evidence=None, feed
     is_m2=selects_m2(ticket)
     if is_m2 and not validate_checks:
         raise ValueError('M2 requires independent checks')
-    projected=m2_profile.projection(before) if is_m2 else before
+    projected=policy.projection(before) if policy is not None else (m2_profile.projection(before) if is_m2 else before)
     allowed=selection(ticket,projected)
     workspace=evidence/"workspace"
     copy_workspace(worktree,workspace,projected)
@@ -208,6 +210,8 @@ def run_candidate(ticket,worktree, *, validate_checks=False, evidence=None, feed
     (evidence/"validation.json").write_text(json.dumps(validation,indent=2)+"\n")
     (evidence/"report.md").write_text("# Candidate only\n\nDiff scope and applicability checked. No business checks executed. Human review required.\n")
     if validate_checks:
+        if policy is not None:
+            return policy.validate(ticket,worktree,workspace,validation,evidence)
         if is_m2:
             return m2_profile.validate_m2(ticket,worktree,workspace,validation,evidence=evidence)
         from .checks import validate_fixture

@@ -25,10 +25,10 @@ def baseline(ticket,worktree,evidence):
             raise ValueError("baseline regression suite failed: "+name)
 
 
-def execute(ticket,worktree,validate_checks,event, *, budget=None):
+def execute(ticket,worktree,validate_checks,event, *, budget=None, policy=None):
     root=worktree.parent
     limit=ticket["max_attempts"] if validate_checks else 1
-    if validate_checks:
+    if validate_checks and policy is None:
         baseline(ticket,worktree,root)
     feedback=()
     history=[]
@@ -38,7 +38,7 @@ def execute(ticket,worktree,validate_checks,event, *, budget=None):
         event("attempt_started",attempt=number)
         try:
             result=run_candidate(ticket,worktree,validate_checks=validate_checks,
-                                 evidence=evidence,feedback=feedback,**({'budget':budget} if budget is not None else {}))
+                                 evidence=evidence,feedback=feedback,**({'budget':budget} if budget is not None else {}), **({'policy':policy} if policy is not None else {}))
         except (Exception,KeyboardInterrupt):
             event("attempt_aborted",attempt=number)
             raise
