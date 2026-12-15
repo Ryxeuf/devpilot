@@ -48,3 +48,52 @@ class LifecycleTests(unittest.TestCase):
         with patch("devpilot.lifecycle.approved",return_value=({"base_sha":self.base},self.state,b"",[])),patch("devpilot.lifecycle.git",return_value="d"*40),patch("devpilot.lifecycle.remote_main",return_value="e"*40):
             with self.assertRaisesRegex(ValueError,"advanced"):
                 lifecycle.plan(self.state,self.run)
+
+    def ruleset_response(self, bypass=None, missing=False):
+        def read(argv, **kwargs):
+            path=argv[2]
+            if path.endswith("/protection"):
+                import subprocess
+                raise subprocess.CalledProcessError(1,argv)
+            if path.endswith("/rules/branches/main"):
+                return json.dumps([
+                    {"type":"pull_request","ruleset_id":42},
+                    {"type":"deletion","ruleset_id":42},
+                    {"type":"non_fast_forward","ruleset_id":42},
+                    {"type":"required_status_checks","ruleset_id":42,"parameters":{
+                        "strict_required_status_checks_policy":True,
+                        "required_status_checks":[{"context":"m2-navigation","integration_id":15368}]}}
+                ]).encode()
+            detail={"id":42,"name":"Main","enforcement":"active"}
+            if not missing:
+                detail["bypass_actors"]=[] if bypass is None else bypass
+            return json.dumps(detail).encode()
+        return read
+
+    def test_ruleset_protection(self):
+        with patch("devpilot.lifecycle.subprocess.check_output",side_effect=self.ruleset_response()):
+            result=lifecycle.protection()
+        self.assertTrue(result["rulesets_readable"])
+        self.assertTrue(result["bypass_verified"])
+        self.assertTrue(result["strict"])
+        self.assertTrue(result["pull_request_required"])
+        self.assertTrue(result["deletion_blocked"])
+        self.assertTrue(result["force_push_blocked"])
+        self.assertEqual(result["required_checks"],["m2-navigation"])
+        self.assertFalse(result["automatic_publication"])
+
+    def test_ruleset_bypass(self):
+        with patch("devpilot.lifecycle.subprocess.check_output",side_effect=self.ruleset_response([{"actor_id":1}])):
+            self.assertFalse(lifecycle.protection()["bypass_verified"])
+
+    def test_ruleset_unknown_bypass(self):
+        with patch("devpilot.lifecycle.subprocess.check_output",side_effect=self.ruleset_response(missing=True)):
+            self.assertFalse(lifecycle.protection()["bypass_verified"])
+
+    def test_protection_unavailable(self):
+        import subprocess
+        with patch("devpilot.lifecycle.subprocess.check_output",side_effect=subprocess.CalledProcessError(1,["gh"])):
+            result=lifecycle.protection()
+        self.assertFalse(result["readable"])
+        self.assertFalse(result["rulesets_readable"])
+        self.assertFalse(result["automatic_publication"])
