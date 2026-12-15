@@ -1,4 +1,4 @@
-"""Loopback-only, authenticated, read-only local dashboard. No remote calls."""
+"""Authenticated read-only dashboard. Loopback default, explicit private LAN opt-in."""
 from contextlib import closing
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -6,6 +6,8 @@ from html import escape
 import base64
 import hashlib
 import hmac
+import ipaddress
+import ssl
 import json
 import os
 from pathlib import Path
@@ -181,10 +183,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         # Exact Host and Origin checks prevent DNS rebinding and cross-origin
         # browser reads. Authentication is also mandatory on every route.
-        if self.headers.get_all("Host") not in ([f"127.0.0.1:{self.server.server_port}"],[f"localhost:{self.server.server_port}"]):
+        if ipaddress.ip_address(self.client_address[0]) not in self.server.network:
+            return self.send(403,"Forbidden client network")
+        hosts=self.headers.get_all("Host")
+        if not hosts or len(hosts)!=1 or hosts[0] not in self.server.allowed_hosts:
             return self.send(403,"Forbidden host")
         origin=self.headers.get("Origin")
-        if origin and origin not in (f"http://127.0.0.1:{self.server.server_port}",f"http://localhost:{self.server.server_port}"):
+        if origin and origin not in {self.server.scheme+"://"+host for host in self.server.allowed_hosts}:
             return self.send(403,"Forbidden origin")
         if not self.authorized():
             return self.send(401,"Authentication required",challenge=True)
@@ -205,19 +210,60 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(405,"Read-only dashboard")
     do_POST=do_PUT=do_DELETE=do_PATCH=do_OPTIONS=do_CONNECT=do_TRACE=do_HEAD=deny
 
-def server(state,port=8765):
+PRIVATE_NETWORKS=tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
+
+def network_config(host,lan_cidr=None,*,allow_insecure_lan=False,tls=False):
+    address=ipaddress.IPv4Address(host)
+    if address==ipaddress.IPv4Address("127.0.0.1"):
+        if lan_cidr or allow_insecure_lan:
+            raise ValueError("LAN options require a private LAN bind address")
+        return ipaddress.ip_network("127.0.0.0/8")
+    if not any(address in n for n in PRIVATE_NETWORKS):
+        raise ValueError("bind address must be loopback or a specific RFC1918 IPv4 address")
+    if not lan_cidr:
+        raise ValueError("private LAN bind requires --lan-cidr")
+    network=ipaddress.IPv4Network(lan_cidr,strict=True)
+    if not any(network.subnet_of(n) for n in PRIVATE_NETWORKS) or address not in network or network.prefixlen<24:
+        raise ValueError("LAN CIDR must contain bind address and be a private /24 or narrower")
+    if not tls and not allow_insecure_lan:
+        raise ValueError("LAN requires TLS or explicit --allow-insecure-lan (plaintext risk)")
+    return network
+
+def server(state,port=8765,*,host="127.0.0.1",lan_cidr=None,allow_insecure_lan=False,tls_cert=None,tls_key=None):
     if type(port) is not int or not 0<=port<=65535:
         raise ValueError("invalid dashboard port")
+    if bool(tls_cert)!=bool(tls_key):
+        raise ValueError("both TLS certificate and key required")
+    network=network_config(host,lan_cidr,allow_insecure_lan=allow_insecure_lan,tls=bool(tls_cert))
+    context=None
+    if tls_cert:
+        context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version=ssl.TLSVersion.TLSv1_2
+        context.load_cert_chain(tls_cert,tls_key)
     root=Path(state).resolve(strict=True)
     password=token(root)
-    http=HTTPServer(("127.0.0.1",port),Handler)
-    http.root=root
-    http.password=password
-    return http
+    http=HTTPServer((host,port),Handler)
+    try:
+        http.root=root
+        http.password=password
+        http.network=network
+        http.scheme="https" if context else "http"
+        http.allowed_hosts={f"{host}:{http.server_port}"}
+        if host=="127.0.0.1":
+            http.allowed_hosts.add(f"localhost:{http.server_port}")
+        if context:
+            http.socket=context.wrap_socket(http.socket,server_side=True,do_handshake_on_connect=False)
+            # Accepted sockets inherit deferred handshake; handler timeout bounds I/O.
+        return http
+    except BaseException:
+        http.server_close()
+        raise
 
-def serve(state,port=8765):
-    with server(state,port) as http:
-        print("DevPilot dashboard: http://127.0.0.1:"+str(http.server_port),flush=True)
+def serve(state,port=8765,**kwargs):
+    with server(state,port,**kwargs) as http:
+        print("DevPilot dashboard: "+http.scheme+"://"+http.server_address[0]+":"+str(http.server_port),flush=True)
+        if http.scheme=="http" and not http.server_address[0].startswith("127."):
+            print("WARNING: LAN HTTP is unencrypted; use only a trusted private network.",flush=True)
         print("Username: devpilot; password in dashboard.token",flush=True)
         try:
             http.serve_forever()

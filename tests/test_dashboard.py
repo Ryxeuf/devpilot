@@ -80,3 +80,20 @@ class DashboardTests(unittest.TestCase):
     def test_token_private(self):
         self.assertEqual((self.root/"dashboard.token").stat().st_mode&0o777,0o600)
         self.assertEqual(dashboard.token(self.root),self.http.password)
+
+class LANTests(unittest.TestCase):
+    def test_explicit_private_subnet(self):
+        self.assertEqual(str(dashboard.network_config("192.168.1.86","192.168.1.0/24",allow_insecure_lan=True)),"192.168.1.0/24")
+    def test_tls_required_by_default(self):
+        with self.assertRaisesRegex(ValueError,"TLS"):
+            dashboard.network_config("192.168.1.86","192.168.1.0/24")
+    def test_tls_opt_in(self):
+        self.assertEqual(str(dashboard.network_config("192.168.1.86","192.168.1.0/24",tls=True)),"192.168.1.0/24")
+    def test_unsafe_bind(self):
+        for host in ("0.0.0.0","8.8.8.8","169.254.1.1"):
+            with self.assertRaises(ValueError):
+                dashboard.network_config(host,"192.168.1.0/24",allow_insecure_lan=True)
+    def test_missing_or_wrong_network(self):
+        for cidr in (None,"192.168.2.0/24","192.168.0.0/16"):
+            with self.assertRaises(ValueError):
+                dashboard.network_config("192.168.1.86",cidr,allow_insecure_lan=True)

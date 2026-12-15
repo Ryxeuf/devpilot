@@ -2,7 +2,7 @@
 
 First version is read-only, Python standard library, responsive server-rendered HTML, no JS, CDN or external service. Separate user systemd unit; does not launch or change supervisor. Dashboard displays up to 200 tickets/runs/publications and latest local supervisor/CI snapshot; no live process health inference, no pagination or aggregate full-history counts. Run details show bounded retained validation, diff, report, events and metrics as escaped text. Metrics are raw evidence, not aggregate actual token consumption. No raw CI logs, system journal, approvals, retries or controls yet. SQLite uses mode=ro and query_only; only new persistent file is private dashboard.token. Evidence paths are fixed and symlink traversal refused. Missing data can be absent or return a generic 503.
 
-Security: binds only 127.0.0.1; mandatory HTTP Basic (user devpilot, random persistent token 0600), exact Host/Origin checks, no-store, CSP, no CORS, all mutating methods denied. Basic auth is not TLS: never expose this port via LAN/public proxy; use an authenticated SSH local-forward or equivalent secure tunnel. Local users/processes with access to state remain trusted. No public remote administration, no multi-user role model. Token shown only by explicit local cat; do not share in chat/logs. Stop service before rotating/removing token.
+Security: binds to 127.0.0.1 by default; mandatory HTTP Basic (user devpilot, random persistent token 0600), exact Host/Origin checks, no-store, CSP, no CORS, all mutating methods denied. Basic auth is not TLS: prefer TLS or authenticated SSH forwarding. Explicit private LAN mode is available below; never expose this port to the public Internet. Local users/processes with access to state remain trusted. No public remote administration, no multi-user role model. Token shown only by explicit local cat; do not share in chat/logs. Stop service before rotating/removing token.
 
 ## Run locally
 
@@ -27,3 +27,14 @@ For remote desktop or mobile with SSH local forwarding support, connect to the e
 ## Acceptance
 
 Run unit suite, start dashboard, inspect backlog, historical rejected and validated runs, PR #6, status snapshot. Verify login required, no mutation controls, mobile layout. Never paste token into chat. Stop foreground server before enabling unit on same port. Tests use actual loopback HTTP and temporary SQLite; host/mobile validation not yet executed.
+
+## Private LAN opt-in (15/12/2026)
+
+Example for the explicitly selected host 192.168.1.86 and assumed subnet 192.168.1.0/24 (verify actual subnet):
+
+```fish
+systemctl --user stop devpilot-dashboard.service
+python3 -m devpilot dashboard --state-dir ~/.local/state/devpilot --host 192.168.1.86 --lan-cidr 192.168.1.0/24 --port 8765 --allow-insecure-lan
+```
+
+HTTP is plaintext and Basic credentials and evidence may be intercepted by other network participants. Use only a trusted LAN; prefer TLS with a client-trusted certificate covering the IP, supplied as --tls-cert and --tls-key instead of --allow-insecure-lan. No automatic certificate issuance. Bind is limited to one RFC1918 IPv4 address and an explicitly selected /24 or narrower private client network; exact Host/Origin checks and authentication remain required. Application source IP checks supplement, not replace, host firewall. Configure firewall for TCP 8765 only from selected subnet if needed; no router forwarding, UPnP or public reverse proxy. Default unit is unchanged (loopback). For persistence, use systemctl --user edit devpilot-dashboard.service and replace ExecStart with empty assignment then the full command with %h paths and explicit LAN options, daemon-reload and restart. Localhost is not served when bound solely to LAN IP. Five new configuration tests; real LAN HTTP/TLS and client-side network tests pending.
