@@ -85,7 +85,7 @@ def overview(data):
         body+='<p class="notice">'+str(len(alerts))+' ticket(s) à surveiller. <a href="/projects/archipel">Consulter le backlog</a>.</p>'
     body+=heading("Exécutions récentes","/runs","Toutes les exécutions")+runs_panel(runs[:4])
     body+=heading("Publications récentes","/publications","Toutes les PR")+publications_panel(pubs[:3])
-    return shell("Vue d’ensemble",body)
+    return shell("Vue d’ensemble",'<p><a class="action-link" href="/resources">Ressources système · temps réel</a> <a class="action-link" href="/resource-history">Historique</a></p>'+body)
 
 def screen(data,view):
     from .dashboard_views import stats_panel
@@ -94,7 +94,9 @@ def screen(data,view):
     if view=="publications":
         return shell("Publications et CI",publications_panel(data["publications"]),"publications")
     if view=="stats":
-        return shell("Statistiques",'<p><a class="action-link" href="/resources">Ressources système · temps réel</a></p>'+stats_panel(data["runs"]),"stats")
+        return shell("Statistiques",'<p><a class="action-link" href="/resources">Ressources système · temps réel</a> <a class="action-link" href="/resource-history">Historique des ressources</a></p>'+stats_panel(data["runs"]),"stats")
     raise ValueError("unknown screen")
 
 CSS += ".spark{display:flex;gap:2px;align-items:center;min-height:30px;overflow:hidden}.spark meter,.spark span{flex:1;min-width:0;width:4px;height:24px}.spark meter{writing-mode:vertical-lr;direction:rtl}"
+
+CSS += ".history-card{margin-top:12px}.history-chart{display:block;width:100%;height:auto;max-height:160px;background:var(--bg);border-radius:8px;margin-top:12px}.project-picker a[aria-current=page]{background:#233b50;color:var(--accent)}"

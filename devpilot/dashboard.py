@@ -126,7 +126,7 @@ def render(data,extra="",filters=None):
 
 def render_detail(data,extra=""):
     r=data["run"]
-    body='<p><a href="/live/'+e(r["id"])+'">Suivre la chronologie</a></p>'
+    body='<p><a href="/live/'+e(r["id"])+'">Suivre la chronologie</a> · <a href="/resource-history/'+e(r["id"])+'">Ressources pendant ce run</a></p>'
     body+="<h2>"+e(r["ticket_id"])+"</h2><p>"+e(r["id"])+" · "+pill(r["status"])+"</p>"
     body+="<p>Début : "+e(r["started_at"])+" · Fin : "+e(r["finished_at"])+"</p>"
     from .dashboard_views import budget_panel
@@ -203,6 +203,26 @@ class Handler(BaseHTTPRequestHandler):
             if parsed.scheme or parsed.netloc or parsed.fragment:
                 return self.send(400,"Invalid request target")
             path=parsed.path
+            if path=="/resource-history":
+                from .resource_history import render as render_history,PERIODS
+                from urllib.parse import parse_qs
+                if len(parsed.query)>128:
+                    return self.send(400,"Invalid history query")
+                try:
+                    params=parse_qs(parsed.query,strict_parsing=True,max_num_fields=1,keep_blank_values=True)
+                    if set(params)-{"period"} or any(len(v)!=1 for v in params.values()):
+                        raise ValueError("invalid period")
+                    period=params.get("period",["1h"])[0]
+                    if period not in PERIODS:
+                        raise ValueError("invalid period")
+                except ValueError:
+                    return self.send(400,"Invalid history query")
+                return self.send(200,render_history(self.server.root,period),"text/html; charset=utf-8")
+            history_run=re.fullmatch(r"/resource-history/([a-f0-9]{32})",path)
+            if history_run and not parsed.query:
+                from .resource_history import render as render_history
+                html=render_history(self.server.root,run_id=history_run[1])
+                return self.send(200,html,"text/html; charset=utf-8") if html is not None else self.send(404,"Not found")
             try:
                 selected=filters(parsed.query)
             except ValueError:

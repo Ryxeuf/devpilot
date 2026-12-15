@@ -11,6 +11,7 @@ import math
 import os
 import shutil
 import subprocess
+import sqlite3
 import threading
 import time
 
@@ -184,6 +185,7 @@ class Monitor:
         self.stop_event=threading.Event()
         self.thread=None
         self.error=False
+        self.history_error=False
     def start(self):
         if self.thread is None:
             self.thread=threading.Thread(target=self.loop,daemon=True,name="devpilot-resources")
@@ -195,6 +197,7 @@ class Monitor:
     def loop(self):
         old=counters()
         last=time.monotonic()
+        next_persist=0
         while not self.stop_event.wait(self.interval):
             try:
                 new=counters()
@@ -204,12 +207,22 @@ class Monitor:
                     self.history.append(value)
                     self.error=False
                 old,last=new,now
+                if now>=next_persist:
+                    next_persist=now+10
+                    try:
+                        from .resource_history import persist
+                        persist(self.state,value)
+                        with self.lock:
+                            self.history_error=False
+                    except (OSError,ValueError,TypeError,OverflowError,sqlite3.Error):
+                        with self.lock:
+                            self.history_error=True
             except (OSError,ValueError,TypeError,OverflowError):
                 with self.lock:
                     self.error=True
     def snapshot(self):
         with self.lock:
-            return list(self.history),self.error
+            return list(self.history),self.error or self.history_error
 
 def render(history,error=False):
     from .dashboard import e,page
@@ -224,7 +237,7 @@ def render(history,error=False):
         return '<meter min="0" max="100" value="'+e(n)+'"></meter>' if isinstance(n,(int,float)) and 0<=n<=100 else ""
     def card(title,value,extra="",percent=None):
         return '<section class="card"><small>'+e(title)+'</small><div class="number">'+e(value)+'</div>'+meter(percent)+'<p class="muted">'+e(extra)+'</p></section>'
-    body='<p><a class="action-link" href="/statistics">Statistiques des runs</a></p><p class="muted">Machine hôte · collecte locale toutes les 2 secondes environ · aucune action sur les ressources.</p>'
+    body='<p><a class="action-link" href="/statistics">Statistiques des runs</a> <a class="action-link" href="/resource-history">Historique des ressources</a></p><p class="muted">Machine hôte · collecte locale toutes les 2 secondes environ · aucune action sur les ressources.</p>'
     if error:
         body+='<p class="notice">Collecte partiellement indisponible. Dernière mesure conservée.</p>'
     if not history:
