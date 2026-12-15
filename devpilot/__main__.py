@@ -35,12 +35,14 @@ def main():
     review.add_argument("--decision",required=True,choices=("approved","rejected"))
     review.add_argument("--note",required=True)
     queue=sub.add_parser("queue")
-    queue.add_argument("action",choices=("sync","list","authorize","next"))
+    queue.add_argument("action",choices=("sync","list","authorize","next","drain","recover"))
     queue.add_argument("--state-dir",required=True,type=Path)
     queue.add_argument("--number",type=int)
     queue.add_argument("--digest")
     queue.add_argument("--repo",type=Path)
     queue.add_argument("--base")
+    queue.add_argument("--check-policy",type=Path)
+    queue.add_argument("--limit",type=int,default=5)
     pub=sub.add_parser("publication")
     pub.add_argument("action",choices=("prepare","observe","plan","reconcile"))
     pub.add_argument("run_id")
@@ -81,7 +83,13 @@ def main():
             elif args.action=="authorize":
                 if not all((args.number,args.digest,args.repo,args.base)):
                     raise ValueError("authorize requires number, digest, repo and base")
-                result=q.authorize(args.state_dir,args.number,args.digest,args.repo,args.base)
+                result=q.authorize(args.state_dir,args.number,args.digest,args.repo,args.base,args.check_policy)
+            elif args.action=="drain":
+                result=q.drain(args.state_dir,args.limit)
+            elif args.action=="recover":
+                if args.number is None:
+                    raise ValueError("recover requires --number")
+                result=q.recover(args.state_dir,args.number)
             else:
                 result=q.dispatch(args.state_dir)
             print(json.dumps(result,indent=2))

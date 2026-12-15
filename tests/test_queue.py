@@ -50,7 +50,7 @@ class QueueTests(unittest.TestCase):
         issues=[self.issue(1,10),self.issue(2,20)]
         queue.sync(self.state,issues)
         self.ready()
-        with patch("devpilot.queue.fetch_issues",return_value=issues),patch("devpilot.worker.run_once",return_value={"status":"validated","run_id":"test"}) as run:
+        with patch("devpilot.queue.fetch_issues",return_value=issues),patch("devpilot.worker.run_once",side_effect=lambda *a,**kw: {"status":"validated","run_id":kw["reserved_run_id"]}) as run:
             self.assertEqual(queue.dispatch(self.state)["number"],2)
             self.assertEqual(queue.dispatch(self.state)["number"],1)
             self.assertEqual(queue.dispatch(self.state)["status"],"idle")
@@ -78,3 +78,63 @@ class QueueTests(unittest.TestCase):
         with patch("devpilot.queue.fetch_issues",return_value=issues):
             with self.assertRaises(ValueError):
                 queue.dispatch(self.state)
+
+    def test_drain_order(self):
+        issues=[self.issue(1,10),self.issue(2,20)]
+        queue.sync(self.state,issues)
+        self.ready()
+        with patch("devpilot.queue.fetch_issues",return_value=issues),patch("devpilot.worker.run_once",side_effect=lambda *a,**kw: {"status":"validated","run_id":kw["reserved_run_id"]}):
+            result=queue.drain(self.state)
+        self.assertEqual(result["status"],"idle")
+        self.assertEqual([x["number"] for x in result["results"]],[2,1])
+
+    def test_drain_stops_rejected(self):
+        issues=[self.issue(1),self.issue(2)]
+        queue.sync(self.state,issues)
+        self.ready()
+        with patch("devpilot.queue.fetch_issues",return_value=issues),patch("devpilot.worker.run_once",side_effect=lambda *a,**kw: {"status":"rejected","run_id":kw["reserved_run_id"]}):
+            self.assertEqual(queue.drain(self.state)["status"],"rejected")
+        self.assertEqual({x["status"] for x in queue.listing(self.state)},{"ready","rejected"})
+
+    def test_interrupted_reservation(self):
+        issues=[self.issue()]
+        queue.sync(self.state,issues)
+        self.ready()
+        with patch("devpilot.queue.fetch_issues",return_value=issues),patch("devpilot.worker.run_once",side_effect=RuntimeError("interrupted")):
+            with self.assertRaises(RuntimeError):
+                queue.dispatch(self.state)
+        self.assertEqual(queue.listing(self.state)[0]["status"],"running")
+        self.assertEqual(queue.recover(self.state,1)["status"],"reauthorize")
+        self.assertEqual(queue.listing(self.state)[0]["status"],"pending")
+
+    def generic_ticket(self):
+        self.ticket.update(id="GENERIC-1",profile="local-registry",allowed_paths=["app.py"],targeted_checks=["verify"],global_checks=["verify"])
+
+    def test_generic_ingest(self):
+        self.generic_ticket()
+        self.assertFalse(queue.sync(self.state,[self.issue()])["errors"])
+        self.assertEqual(queue.listing(self.state)[0]["status"],"pending")
+
+    def test_generic_policy_revoked(self):
+        self.generic_ticket()
+        issues=[self.issue()]
+        queue.sync(self.state,issues)
+        self.ready()
+        with closing(queue.db_open(self.state)) as db, db:
+            db.execute("UPDATE queue SET policy_path='policy',policy_sha256='old'")
+        from types import SimpleNamespace
+        with patch("devpilot.queue.fetch_issues",return_value=issues),patch("devpilot.lifecycle.remote_main",return_value="base"),patch("devpilot.registry.load",return_value=SimpleNamespace(digest="new")),patch("devpilot.worker.run_once") as run:
+            self.assertEqual(queue.dispatch(self.state)["status"],"reauthorize")
+            run.assert_not_called()
+
+    def test_generic_dispatch_policy_bound(self):
+        self.generic_ticket()
+        issues=[self.issue()]
+        queue.sync(self.state,issues)
+        self.ready()
+        with closing(queue.db_open(self.state)) as db, db:
+            db.execute("UPDATE queue SET policy_path='policy',policy_sha256='approved'")
+        from types import SimpleNamespace
+        with patch("devpilot.queue.fetch_issues",return_value=issues),patch("devpilot.lifecycle.remote_main",return_value="base"),patch("devpilot.registry.load",return_value=SimpleNamespace(digest="approved")),patch("devpilot.worker.run_once",side_effect=lambda *a,**kw: {"status":"validated","run_id":kw["reserved_run_id"]}) as run:
+            self.assertEqual(queue.dispatch(self.state)["status"],"validated")
+            self.assertEqual(run.call_args.kwargs["expected_policy_sha256"],"approved")

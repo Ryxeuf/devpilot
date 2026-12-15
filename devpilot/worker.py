@@ -39,9 +39,11 @@ class OpenCodeAgent:
         raise ValueError('OpenCode execution is disabled pending isolation acceptance')
 
 
-def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experimental=False, validate_checks=False, budget=None, approved_base=None, policy_path=None):
+def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experimental=False, validate_checks=False, budget=None, approved_base=None, policy_path=None, expected_policy_sha256=None, reserved_run_id=None):
     """Run one approved ticket against a pinned local commit, retaining evidence."""
     ticket = validate(ticket)
+    if reserved_run_id is not None and not re.fullmatch(r'[a-f0-9]{32}',reserved_run_id):
+        raise ValueError('invalid reservation ID')
     if agent not in ('simulated','opencode') or (agent=='opencode' and not allow_experimental):
         raise ValueError('Only simulated agent enabled by default; experimental candidate requires explicit opt-in')
     policy = None
@@ -50,6 +52,8 @@ def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experime
             raise ValueError('local-registry requires explicit policy and experimental validation')
         from .registry import load
         policy = load(policy_path, repo, base, ticket)
+        if expected_policy_sha256 is not None and policy.digest!=expected_policy_sha256:
+            raise ValueError('approved policy digest changed')
     elif policy_path is not None:
         raise ValueError('policy requires local-registry profile')
     if validate_checks and policy is None:
@@ -88,7 +92,7 @@ def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experime
                 error TEXT)''')
             if db.execute("SELECT 1 FROM runs WHERE status = 'running' LIMIT 1").fetchone():
                 raise ValueError('Unreconciled run: inspect SQLite, logs and worktree before retrying')
-            run_id = uuid.uuid4().hex
+            run_id = reserved_run_id or uuid.uuid4().hex
             run_dir = state / 'runs' / run_id
             run_dir.mkdir(parents=True, mode=0o700)
             worktree = run_dir / 'worktree'
