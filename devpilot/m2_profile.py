@@ -97,15 +97,16 @@ print('M2 extreme, fractional and boundary coordinate guard PASS')
 LIMITS="import resource,os,sys; resource.setrlimit(resource.RLIMIT_FSIZE,(8388608,8388608)); os.execvp(sys.argv[1],sys.argv[1:])"
 
 
-def run_check(workspace,command,log,timeout=90, *, cwd=None):
+def run_check(workspace,command,log,timeout=90, *, cwd=None, detailed=False):
     with log.open("wb") as out:
         p=subprocess.Popen((sandbox(workspace) if cwd is None else sandbox(workspace,cwd))+["/usr/bin/python3","-B","-c",LIMITS,*command],
                            stdin=subprocess.DEVNULL,stdout=out,stderr=subprocess.STDOUT,
                            start_new_session=True,close_fds=True)
         try:
-            return p.wait(timeout=timeout)==0
+            code=p.wait(timeout=timeout)
+            return {"passed":code==0,"exit_code":code,"timed_out":False} if detailed else code==0
         except subprocess.TimeoutExpired:
-            return False
+            return {"passed":False,"exit_code":None,"timed_out":True} if detailed else False
         finally:
             if p.poll() is None:
                 try:

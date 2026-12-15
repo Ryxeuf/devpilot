@@ -9,6 +9,7 @@ import stat
 import subprocess
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from .ticket import path_valid
@@ -119,7 +120,7 @@ def candidate_diff(worktree,workspace,changed):
     return "".join(result)
 
 
-def run_agent(workspace,evidence,ticket,feedback=(),budget=None):
+def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
     executable=shutil.which("opencode")
     if not executable:
         raise ValueError("opencode not found")
@@ -134,7 +135,7 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None):
         relaydir=root/"relay"
         relaydir.mkdir(mode=0o700)
         server=GatewayServer(relaydir/"relay.sock",live_enabled=True,metrics_path=evidence/"metrics.jsonl",
-                             opencode_enabled=True,tool_policy=WRITE,budget=budget)
+                             opencode_enabled=True,tool_policy=WRITE,budget=budget,session=session)
         thread=threading.Thread(target=server.serve_forever,daemon=True)
         thread.start()
         prompt="Modify only these existing files: "+json.dumps(ticket["allowed_paths"])+". Do not execute commands. Task: "+ticket["objective"]+"\nAcceptance criteria: "+json.dumps(ticket["acceptance_criteria"],ensure_ascii=True)
@@ -159,7 +160,7 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None):
             with (evidence/"agent-events.jsonl").open("wb") as out,(evidence/"stderr.log").open("wb") as err:
                 proc=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=out,stderr=err,close_fds=True,start_new_session=True)
                 try:
-                    code=proc.wait(timeout=(budget.seconds+20 if budget else 620))
+                    code=proc.wait(timeout=(max(1,session.deadline-time.monotonic())+20 if session is not None else budget.seconds+20 if budget else 620))
                 finally:
                     if proc.poll() is None:
                         try:
@@ -176,7 +177,7 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None):
             server.server_close()
 
 
-def run_candidate(ticket,worktree, *, validate_checks=False, evidence=None, feedback=(), budget=None, policy=None):
+def run_candidate(ticket,worktree, *, validate_checks=False, evidence=None, feedback=(), budget=None, policy=None, session=None):
     if ticket.get("profile")=="local-registry" and (policy is None or not validate_checks):
         raise ValueError("local policy and independent checks required")
     if validate_checks and policy is None:
@@ -193,7 +194,7 @@ def run_candidate(ticket,worktree, *, validate_checks=False, evidence=None, feed
     allowed=selection(ticket,projected)
     workspace=evidence/"workspace"
     copy_workspace(worktree,workspace,projected)
-    run_agent(workspace,evidence,ticket,feedback,budget)
+    run_agent(workspace,evidence,ticket,feedback,budget,**({"session":session} if session is not None else {}))
     after=manifest(workspace)
     changed=changes(projected,after,allowed)
     if manifest(worktree,skip_git=True)!=before:

@@ -38,7 +38,7 @@ def load(path, repo, base, ticket):
     if len(raw) > MAX_POLICY:
         raise ValueError("policy too large")
     p = json.loads(raw, object_pairs_hook=unique_object)
-    if not isinstance(p, dict) or set(p) != {"version","repo","base","files","editable","checks","required"} or type(p["version"]) is not int or p["version"] != 1:
+    if not isinstance(p, dict) or set(p) not in ({"version","repo","base","files","editable","checks","required"},{"version","repo","base","files","editable","checks","required","repair"}) or type(p["version"]) is not int or p["version"] != 1:
         raise ValueError("invalid policy schema")
     if p["repo"] != str(repo) or p["base"] != base or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base):
         raise ValueError("policy repository/base mismatch")
@@ -67,6 +67,14 @@ def load(path, repo, base, ticket):
     requested = set(ticket["targeted_checks"]+ticket["global_checks"])
     if not requested <= checks.keys() or not set(p["required"]) <= requested:
         raise ValueError("unknown or missing mandatory check")
+    if "repair" in p:
+        repair=p["repair"]
+        if (not isinstance(repair,dict) or set(repair)!={"max_attempts","assertion_checks"}
+                or type(repair["max_attempts"]) is not int or not 2<=repair["max_attempts"]<=3
+                or not isinstance(repair["assertion_checks"],list) or not repair["assertion_checks"]
+                or any(not isinstance(x,str) or x not in requested or checks[x]["runtime"]!="python3" for x in repair["assertion_checks"])
+                or len(set(repair["assertion_checks"]))!=len(repair["assertion_checks"])):
+            raise ValueError("invalid local repair policy")
     return Policy(p, hashlib.sha256(raw).hexdigest())
 
 
@@ -95,15 +103,22 @@ class Policy:
             spec = self.data["checks"][name]
             cmd = (EXECUTABLES[spec["runtime"]], "/workspace/"+spec["script"])
             start = time.monotonic()
-            passed = run_check(workspace, cmd, evidence/("check-"+name+".log"), timeout=spec["timeout"], cwd="/workspace")
-            results.append({"id":name,"passed":passed,"duration_seconds":round(time.monotonic()-start,6)})
+            log=evidence/("check-"+name+".log")
+            if "repair" in self.data:
+                outcome=run_check(workspace,cmd,log,timeout=spec["timeout"],cwd="/workspace",detailed=True)
+                from .repair_diagnostics import classify
+                category=classify(outcome,log,spec["script"],name in self.data["repair"]["assertion_checks"])
+                results.append({"id":name,**outcome,"category":category,"duration_seconds":round(time.monotonic()-start,6)})
+            else:
+                passed=run_check(workspace,cmd,log,timeout=spec["timeout"],cwd="/workspace")
+                results.append({"id":name,"passed":passed,"duration_seconds":round(time.monotonic()-start,6)})
         if manifest(workspace)!=before:
             raise ValueError("validation workspace changed")
         accepted = all(item["passed"] for item in results)
         result = dict(result,status="validated" if accepted else "rejected",
                       checks_executed=True,acceptance_verified=accepted,check_results=results,
                       validation_profile="local-registry",policy_sha256=self.digest,
-                      automatic_repair_eligible=False)
+                      automatic_repair_eligible=bool(not accepted and "repair" in self.data and all(i["passed"] or i.get("category")=="assertion" for i in results)))
         (evidence/"validation.json").write_text(json.dumps(result,indent=2)+"\n")
         (evidence/"report.md").write_text("# Local registry validation\n\nPolicy SHA256: "+self.digest+"\n\n"+"\n".join("- "+i["id"]+": "+("PASS" if i["passed"] else "FAIL") for i in results)+"\n\nHuman review required.\n")
         return result

@@ -1,0 +1,53 @@
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
+from devpilot.repair import execute
+from devpilot.repair_diagnostics import classify
+from devpilot.budget import Budget
+
+class GenericRepairTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)
+        self.wt=self.root/"worktree"
+        self.wt.mkdir()
+        self.ticket={"id":"generic","max_attempts":3}
+        self.policy=SimpleNamespace(data={"repair":{"max_attempts":2,"assertion_checks":["verify"]}})
+        self.calls=[]
+    def invoke(self,eligible=True,exhaust=False,policy=None):
+        def fake(ticket,worktree,**kw):
+            self.calls.append(kw)
+            (kw["evidence"]/"candidate.diff").write_text(str(len(self.calls)))
+            if exhaust:
+                kw["session"].reserve(1024)
+            success=len(self.calls)>1
+            return {"status":"validated" if success else "rejected","automatic_repair_eligible":eligible,
+                    "check_results":[{"id":"verify","passed":success}]}
+        with patch("devpilot.repair.run_candidate",side_effect=fake):
+            return execute(self.ticket,self.wt,True,lambda *a,**kw:None,policy=policy or self.policy,
+                           budget=Budget(1,1024,30) if exhaust else Budget(8,8192,60))
+    def test_repair_shared_session(self):
+        result=self.invoke()
+        self.assertEqual(result["status"],"validated")
+        self.assertEqual(len(self.calls),2)
+        self.assertIs(self.calls[0]["session"],self.calls[1]["session"])
+        self.assertIn("verify",self.calls[1]["feedback"][0])
+        self.assertEqual((self.root/"attempt-01/candidate.diff").read_text(),"1")
+    def test_unknown_stops(self):
+        self.assertEqual(len(self.invoke(eligible=False)["attempts"]),1)
+    def test_budget_stops(self):
+        self.assertEqual(len(self.invoke(exhaust=True)["attempts"]),1)
+    def test_legacy_policy_stops(self):
+        self.assertEqual(len(self.invoke(policy=SimpleNamespace(data={}))["attempts"]),1)
+    def test_classification(self):
+        log=self.root/"check.log"
+        log.write_text('Traceback (most recent call last):\n  File "/workspace/test_app.py", line 3, in <module>\nAssertionError: example\n')
+        outcome={"passed":False,"exit_code":1,"timed_out":False}
+        self.assertEqual(classify(outcome,log,"test_app.py",True),"assertion")
+        self.assertEqual(classify(outcome,log,"other.py",True),"unknown")
+        self.assertEqual(classify(outcome,log,"test_app.py",False),"unknown")
+        self.assertEqual(classify(dict(outcome,timed_out=True),log,"test_app.py",True),"timeout")
+        self.assertEqual(classify(dict(outcome,exit_code=2),log,"test_app.py",True),"unknown")

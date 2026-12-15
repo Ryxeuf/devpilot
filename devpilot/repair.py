@@ -2,6 +2,7 @@
 import hashlib
 import json
 import shutil
+import time
 from .candidate import run_candidate, manifest, copy_workspace
 from . import m2_profile
 
@@ -30,6 +31,13 @@ def execute(ticket,worktree,validate_checks,event, *, budget=None, policy=None, 
     limit=ticket["max_attempts"] if validate_checks else 1
     if validate_checks and policy is None:
         baseline(ticket,worktree,root)
+    session=None
+    if policy is not None:
+        repair=policy.data.get("repair")
+        limit=min(limit,repair["max_attempts"]) if repair and budget is not None else 1
+        if limit>1:
+            from .streaming import Session
+            session=Session(budget.calls,budget.tokens,budget.seconds)
     feedback=tuple(initial_feedback)
     history=[]
     for number in range(1,limit+1):
@@ -38,7 +46,7 @@ def execute(ticket,worktree,validate_checks,event, *, budget=None, policy=None, 
         event("attempt_started",attempt=number)
         try:
             result=run_candidate(ticket,worktree,validate_checks=validate_checks,
-                                 evidence=evidence,feedback=feedback,**({'budget':budget} if budget is not None else {}), **({'policy':policy} if policy is not None else {}))
+                                 evidence=evidence,feedback=feedback,**({'budget':budget} if budget is not None else {}), **({'policy':policy} if policy is not None else {}), **({'session':session} if session is not None else {}))
         except (Exception,KeyboardInterrupt):
             event("attempt_aborted",attempt=number)
             raise
@@ -46,8 +54,18 @@ def execute(ticket,worktree,validate_checks,event, *, budget=None, policy=None, 
         history.append({"attempt":number,"status":result["status"],"directory":evidence.name})
         # Scope errors, infrastructure failure and missing trace are not automatically retried.
         feedback=tuple(item["id"] for item in result.get("check_results",[]) if not item["passed"])
-        if result["status"]!="rejected" or not feedback or result.get("isolation_preflight") is False or policy is not None:
+        if result["status"]!="rejected" or not feedback or result.get("isolation_preflight") is False :
             break
+        if policy is not None:
+            if session is None or result.get("automatic_repair_eligible") is not True:
+                break
+            if session.calls>=session.max_calls or session.reserved+1024>session.token_budget or time.monotonic()>=session.deadline:
+                event("repair_budget_exhausted",attempt=number)
+                break
+            from .repair_diagnostics import feedback as safe_feedback
+            feedback=tuple(initial_feedback)+safe_feedback(result["check_results"])
+    if session is not None:
+        result=dict(result,shared_budget={"calls":session.calls,"reserved":session.reserved,"max_calls":session.max_calls,"token_budget":session.token_budget})
     result=dict(result,attempts=history,approval_status="pending" if result["status"]=="validated" else "not_eligible",
                 candidate_sha256=hashlib.sha256((evidence/"candidate.diff").read_bytes()).hexdigest())
     # Only the final candidate is exported at the run root; earlier evidence remains intact.
