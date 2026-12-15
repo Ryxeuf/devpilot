@@ -62,10 +62,20 @@ def main():
     service.add_argument("--state-dir",required=True,type=Path)
     service.add_argument("--interval",type=int,default=60)
     service.add_argument("--execute-work",action="store_true",help="Execute already locally authorized tickets")
+    dashboard=sub.add_parser("dashboard",help="Authenticated loopback-only read-only dashboard")
+    dashboard.add_argument("--state-dir",required=True,type=Path)
+    dashboard.add_argument("--port",type=int,default=8765)
     lab = sub.add_parser("lab")
     lab.add_argument("name", choices=("ollama", "inference", "streaming", "live", "opencode", "opencode-read", "opencode-edit"))
     lab.add_argument("--state-dir", type=Path, default=Path.home()/".local/state/devpilot/labs")
     args = parser.parse_args()
+    if args.command=="dashboard":
+        from .dashboard import serve
+        try:
+            return serve(args.state_dir,args.port)
+        except (OSError,ValueError) as exc:
+            print(f"Dashboard blocked: {exc}",file=sys.stderr)
+            return 1
     if args.command=="service":
         from .service import once,serve,status,ERRORS
         try:
