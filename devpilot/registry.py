@@ -102,7 +102,8 @@ class Policy:
         accepted = all(item["passed"] for item in results)
         result = dict(result,status="validated" if accepted else "rejected",
                       checks_executed=True,acceptance_verified=accepted,check_results=results,
-                      validation_profile="local-registry",policy_sha256=self.digest)
+                      validation_profile="local-registry",policy_sha256=self.digest,
+                      automatic_repair_eligible=False)
         (evidence/"validation.json").write_text(json.dumps(result,indent=2)+"\n")
         (evidence/"report.md").write_text("# Local registry validation\n\nPolicy SHA256: "+self.digest+"\n\n"+"\n".join("- "+i["id"]+": "+("PASS" if i["passed"] else "FAIL") for i in results)+"\n\nHuman review required.\n")
         return result

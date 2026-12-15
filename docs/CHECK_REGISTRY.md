@@ -8,3 +8,7 @@ Example policy (replace repo/base with reviewed local values):
 ```
 
 Limitations: explicit trusted base and policy selection by operator; no automatic discovery, queue integration or publication authorization from this policy. Scripts must already exist and their transitive imports must be reviewed; projected candidate code may still influence test behavior. Read-only sandbox is not exhaustive security. No generic negative baseline oracle, no global resource quota, no guarantee of semantic adequacy, no CI/auto-merge enabled. Unit tests use mocked runner; real sandbox and real generic ticket recipe pending. Do not treat successful checks as proof of safety.
+
+## Reported local acceptance — 15 December 2026
+
+Commit 35b206c: 113/113 unit tests in 0.286 s, 10/10 registry tests in 0.005 s, CLI option present. Actual Bubblewrap fixture: baseline rejected with AssertionError (0.063633 s), corrected candidate accepted (0.031582 s), both policy digest dd85506b2597eba20f7be9fd76c80059f884b464de7afe2e2c09b7c5d4887876. No Ollama, no full worker run. ResourceWarning for SQLite connections reported. Finalization closes transaction connections and disables automatic retries for generic checks until reliable infrastructure/business failure classification is implemented. No claim that generic checks distinguish infrastructure errors. Historical M2 repair unchanged. Final regression test pending.

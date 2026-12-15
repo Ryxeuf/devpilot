@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import sqlite3
 import subprocess
@@ -43,7 +44,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual((worktree / 'file.txt').read_text(), 'base')
         self.assertEqual((self.repo / 'file.txt').read_text(), 'local edit')
         self.assertEqual(self.git('rev-parse', 'HEAD'), self.base)
-        with sqlite3.connect(self.state / 'runs.sqlite3') as db:
+        with closing(sqlite3.connect(self.state / 'runs.sqlite3')) as db, db:
             self.assertEqual(db.execute('SELECT status, base_sha FROM runs').fetchone(),
                              ('simulated', self.base))
         events = [json.loads(line)['event'] for line in (worktree.parent / 'events.jsonl').read_text().splitlines()]
@@ -66,12 +67,12 @@ class WorkerTests(unittest.TestCase):
         with patch('devpilot.worker.SimulatedAgent.run', side_effect=RuntimeError('test failure')):
             with self.assertRaisesRegex(RuntimeError, 'test failure'):
                 self.run_ticket()
-        with sqlite3.connect(self.state / 'runs.sqlite3') as db:
+        with closing(sqlite3.connect(self.state / 'runs.sqlite3')) as db, db:
             self.assertEqual(db.execute('SELECT status, error FROM runs').fetchone(), ('failed', 'test failure'))
 
     def test_unreconciled_run_blocks(self):
         self.run_ticket()
-        with sqlite3.connect(self.state / 'runs.sqlite3') as db:
+        with closing(sqlite3.connect(self.state / 'runs.sqlite3')) as db, db:
             db.execute("UPDATE runs SET status='running'")
         with self.assertRaisesRegex(ValueError, 'Unreconciled'):
             self.run_ticket()

@@ -1,4 +1,5 @@
 """Read-only remote reconciliation; no automatic push, merge or issue mutation."""
+from contextlib import closing
 import json
 import re
 import subprocess
@@ -13,7 +14,7 @@ def remote_main():
 
 def plan(state,run_id):
     row,repo,patch,paths=approved(state,run_id)
-    with ledger(state) as db:
+    with closing(ledger(state)) as db, db:
         p=db.execute("SELECT * FROM publications WHERE run_id=?",(run_id,)).fetchone()
     if not p or p["status"]!="prepared":
         raise ValueError("prepared unpublished run required")
@@ -44,7 +45,7 @@ def reconcile(state,run_id,number):
     result=observe(state,run_id,number)
     if result["status"]!="merged":
         return dict(result,queue_done=False)
-    with ledger(state) as db:
+    with closing(ledger(state)) as db, db:
         p=db.execute("SELECT * FROM publications WHERE run_id=?",(run_id,)).fetchone()
         pr=json.loads(p["observation"])
     merge=(pr.get("mergeCommit") or {}).get("oid")
@@ -55,7 +56,7 @@ def reconcile(state,run_id,number):
     comparison=json.loads(subprocess.check_output(["gh","api","repos/"+REPO+"/compare/"+merge+"..."+main],timeout=30))
     if comparison.get("status") not in ("ahead","identical") or (comparison.get("merge_base_commit") or {}).get("sha")!=merge:
         raise ValueError("merge commit not confirmed on current main")
-    with db_open(state) as db:
+    with closing(db_open(state)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         rows=db.execute("SELECT number,status,base FROM queue WHERE run_id=?",(run_id,)).fetchall()
         if not rows:

@@ -46,7 +46,7 @@ def execute(ticket,worktree,validate_checks,event, *, budget=None, policy=None):
         history.append({"attempt":number,"status":result["status"],"directory":evidence.name})
         # Scope errors, infrastructure failure and missing trace are not automatically retried.
         feedback=tuple(item["id"] for item in result.get("check_results",[]) if not item["passed"])
-        if result["status"]!="rejected" or not feedback or result.get("isolation_preflight") is False:
+        if result["status"]!="rejected" or not feedback or result.get("isolation_preflight") is False or policy is not None:
             break
     result=dict(result,attempts=history,approval_status="pending" if result["status"]=="validated" else "not_eligible",
                 candidate_sha256=hashlib.sha256((evidence/"candidate.diff").read_bytes()).hexdigest())

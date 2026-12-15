@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import tempfile
 import unittest
@@ -14,11 +15,11 @@ class LifecycleTests(unittest.TestCase):
         self.run="a"*32
         self.base="b"*40
         self.merge="c"*40
-        with ledger(self.state) as db:
+        with closing(ledger(self.state)) as db, db:
             db.execute("INSERT INTO publications VALUES(?,?,?,?,?,?,?)",
                 (self.run,"devpilot/"+self.run,"d"*40,self.base,1,"merged",
                  json.dumps({"mergeCommit":{"oid":self.merge}})))
-        with queue.db_open(self.state) as db:
+        with closing(queue.db_open(self.state)) as db, db:
             db.execute("INSERT INTO queue(number,digest,payload,priority,deps,status,base,run_id) VALUES(?,?,?,?,?,?,?,?)",
                 (1,"digest","{}",50,"[]","validated",self.base,self.run))
 
@@ -42,7 +43,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(queue.listing(self.state)[0]["status"],"validated")
 
     def test_stale_plan(self):
-        with ledger(self.state) as db:
+        with closing(ledger(self.state)) as db, db:
             db.execute("UPDATE publications SET status='prepared'")
         with patch("devpilot.lifecycle.approved",return_value=({"base_sha":self.base},self.state,b"",[])),patch("devpilot.lifecycle.git",return_value="d"*40),patch("devpilot.lifecycle.remote_main",return_value="e"*40):
             with self.assertRaisesRegex(ValueError,"advanced"):

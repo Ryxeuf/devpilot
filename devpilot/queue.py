@@ -1,4 +1,5 @@
 """Read-only ingestion from the approved GitHub repository."""
+from contextlib import closing
 import hashlib
 import json
 import re
@@ -75,7 +76,7 @@ def sync(state,issues):
             rows[row[0]]=row
         except (ValueError,TypeError,KeyError) as exc:
             errors.append({"number":issue.get("number") if isinstance(issue,dict) else None,"error":str(exc)[:200]})
-    with db_open(state) as db:
+    with closing(db_open(state)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         for old in db.execute("SELECT * FROM queue").fetchall():
             new=rows.get(old["number"])
@@ -90,7 +91,7 @@ def sync(state,issues):
     return {"imported":len(rows),"errors":errors,"execution_enabled":False}
 
 def listing(state):
-    with db_open(state) as db:
+    with closing(db_open(state)) as db, db:
         return [dict(r) for r in db.execute("SELECT * FROM queue ORDER BY priority DESC,number")]
 
 def authorize(state,number,digest,repo,base):
@@ -100,7 +101,7 @@ def authorize(state,number,digest,repo,base):
         raise ValueError("full existing base SHA required")
     if Path(git(repo,"rev-parse","--show-toplevel")).resolve()!=repo:
         raise ValueError("repository root required")
-    with db_open(state) as db:
+    with closing(db_open(state)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         cur=db.execute("UPDATE queue SET status='ready',repo=?,base=? WHERE number=? AND digest=? AND status='pending'",
                        (str(repo),base,number,digest))
@@ -112,7 +113,7 @@ def dispatch(state):
     from .worker import run_once
     from .budget import Budget
     sync(state,fetch_issues())
-    with db_open(state) as db:
+    with closing(db_open(state)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM queue WHERE status='running'").fetchone():
             raise ValueError("unreconciled queue run; inspect before retry")
@@ -135,9 +136,9 @@ def dispatch(state):
         if status not in ("validated","rejected"):
             raise ValueError("unexpected worker result")
     except (Exception,KeyboardInterrupt) as exc:
-        with db_open(state) as db:
+        with closing(db_open(state)) as db, db:
             db.execute("UPDATE queue SET status='failed',error=? WHERE number=?",(str(exc)[:2000],row["number"]))
         raise
-    with db_open(state) as db:
+    with closing(db_open(state)) as db, db:
         db.execute("UPDATE queue SET status=?,run_id=? WHERE number=?",(status,result["run_id"],row["number"]))
     return {"number":row["number"],**result}

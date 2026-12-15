@@ -1,4 +1,5 @@
 """Prepare an approved patch locally; observe remote PRs. Never push or merge."""
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -19,7 +20,7 @@ def git(repo,*args,env=None,input=None):
 def approved(state,run_id):
     if not re.fullmatch(r"[a-f0-9]{32}",run_id):
         raise ValueError("invalid run ID")
-    with connect(state) as db:
+    with closing(connect(state)) as db, db:
         row=db.execute("""SELECT r.*,v.decision,v.candidate_sha256 AS approved_digest,
             v.base_sha AS approved_base FROM runs r JOIN reviews v ON r.id=v.run_id
             WHERE r.id=?""",(run_id,)).fetchone()
@@ -55,7 +56,7 @@ def prepare(state,run_id):
     row,repo,patch,paths=approved(state,run_id)
     base=row["base_sha"]
     branch="devpilot/"+run_id
-    with ledger(state) as db:
+    with closing(ledger(state)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         old=db.execute("SELECT * FROM publications WHERE run_id=?",(run_id,)).fetchone()
         if old:
@@ -103,7 +104,7 @@ def observe(state,run_id,number):
     if type(number) is not int or number<1:
         raise ValueError("positive PR number required")
     row,repo,patch,paths=approved(state,run_id)
-    with ledger(state) as db:
+    with closing(ledger(state)) as db, db:
         p=db.execute("SELECT * FROM publications WHERE run_id=?",(run_id,)).fetchone()
         if not p or (p["pr_number"] is not None and p["pr_number"]!=number):
             raise ValueError("prepared run or PR mismatch")

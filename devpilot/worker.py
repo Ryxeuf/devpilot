@@ -1,4 +1,5 @@
 """Local orchestration rehearsal; never execute ticket commands or a real LLM."""
+from contextlib import closing
 import fcntl
 import json
 import re
@@ -79,7 +80,7 @@ def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experime
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise ValueError('Another worker holds this state directory') from exc
-        with sqlite3.connect(state / 'runs.sqlite3') as db:
+        with closing(sqlite3.connect(state / 'runs.sqlite3')) as db, db:
             db.execute('''CREATE TABLE IF NOT EXISTS runs (
                 id TEXT PRIMARY KEY, ticket_id TEXT NOT NULL, ticket_json TEXT NOT NULL,
                 repo TEXT NOT NULL, base_sha TEXT NOT NULL, worktree TEXT NOT NULL,
