@@ -16,11 +16,14 @@ import secrets
 import sqlite3
 import stat
 import subprocess
+from urllib.parse import urlsplit
 
 LIMIT=200
 MAX_FILE=262144
 ID=re.compile(r"[a-f0-9]{32}")
 CSS="""*{box-sizing:border-box}body{margin:0;background:#101722;color:#e4e9f1;font:15px system-ui,sans-serif}main{max-width:1200px;margin:auto;padding:24px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #344255;padding-bottom:16px}h1{font-size:25px;margin:0}h2{font-size:19px;margin-top:30px}h3{font-size:16px}a{color:#8ed4ff}small,.muted{color:#a7b6c8}nav{display:flex;flex-wrap:wrap;gap:16px;margin:18px 0}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}.card{background:#1b2635;border:1px solid #344255;border-radius:10px;padding:16px}.number{font-size:26px;font-weight:650}.scroll{overflow:auto;border:1px solid #344255;border-radius:8px}table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:10px 12px;border-bottom:1px solid #344255;vertical-align:top}th{background:#1b2635}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b111a;padding:14px;border:1px solid #344255;border-radius:8px;font-size:12px}.pill{display:inline-block;padding:3px 8px;border:1px solid #52647a;border-radius:20px}.good{color:#8ee1b3}.bad{color:#ffb4a9}.warn{color:#f5d17c}footer{margin-top:30px;color:#a7b6c8}@media(max-width:600px){main{padding:14px}td,th{padding:8px}h1{font-size:22px}}"""
+
+CSS += """ .kanban{display:grid;grid-template-columns:repeat(5,minmax(180px,1fr));gap:10px;overflow-x:auto}.lane{background:#1b2635;border-radius:10px;padding:12px;min-width:0}.lane h3{margin:0 0 12px}.ticket{border:1px solid #344255;background:#101722;border-radius:8px;padding:10px;margin-bottom:8px;overflow-wrap:anywhere}.ticket p{margin:7px 0}.filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0}.filters label{display:grid;gap:5px}.filters input,.filters select,button{background:#1b2635;color:#e4e9f1;border:1px solid #52647a;padding:8px;border-radius:6px;max-width:100%}.activity{display:grid;grid-template-columns:minmax(100px,160px) 1fr;gap:8px;margin:9px 0}meter{width:100%;height:18px}@media(max-width:600px){.kanban{grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}.filters label{width:100%}.lane{padding:9px}}"""
 
 def e(value):
     return escape(str(value if value is not None else "—"),quote=True)
@@ -68,7 +71,7 @@ def snapshot(root):
     root=Path(root).resolve()
     service=optional_file(root,["service-status.json"])
     service=json.loads(service) if service else {"status":"never_run"}
-    backlog=rows(root,"queue.sqlite3","queue","SELECT number,priority,deps,status,run_id,base FROM queue ORDER BY priority DESC,number LIMIT ?",(LIMIT,))
+    backlog=rows(root,"queue.sqlite3","queue","SELECT number,priority,deps,status,run_id,base,payload FROM queue ORDER BY priority DESC,number LIMIT ?",(LIMIT,))
     runs=rows(root,"runs.sqlite3","runs","SELECT id,ticket_id,status,started_at,finished_at FROM runs ORDER BY started_at DESC LIMIT ?",(LIMIT,))
     reviews=rows(root,"runs.sqlite3","reviews","SELECT run_id,decision FROM reviews LIMIT ?",(LIMIT,))
     decisions={row["run_id"]:row["decision"] for row in reviews}
@@ -111,7 +114,9 @@ def table(headers,body):
 def page(title,body):
     return ('<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+e(title)+' — DevPilot</title><link rel="stylesheet" href="/style.css"></head><body><main><header><div><h1>DevPilot</h1><small>Console locale · actions selon configuration</small></div><a href="/">Actualiser / accueil</a></header>'+body+'<footer>Observations locales, potentiellement anciennes. Aucune publication ni fusion GitHub depuis cette interface.</footer></main></body></html>')
 
-def render(data,extra=""):
+def render(data,extra="",filters=None):
+    from .dashboard_views import board,stats_panel
+    filters=filters or {"q":"","status":"","priority":""}
     s=data["service"]
     q=data["queue"]
     runs=data["runs"]
@@ -119,7 +124,7 @@ def render(data,extra=""):
     cards=[("Service",pill(s.get("status"))),("Tickets affichés",e(len(q))),("Terminés",e(sum(x["status"]=="done" for x in q))),("Runs affichés",e(len(runs))),("Publications",e(len(pubs)))]
     body='<nav><a href="#backlog">Backlog</a><a href="#runs">Runs / Review</a><a href="#publications">PR / CI</a></nav><div class="cards">'+''.join('<div class="card"><small>'+e(k)+'</small><div class="number">'+v+'</div></div>' for k,v in cards)+'</div>'
     body+='<p class="muted">Dernier cycle terminé : '+e(s.get("finished_at"))+' · Exécution : '+e(s.get("execution_enabled"))+' · Écritures distantes : '+e(s.get("remote_writes"))+'</p>'
-    body+='<h2 id="backlog">Backlog</h2>'+table(["Issue","Priorité","Dépendances","État","Run"],[[e(x["number"]),e(x["priority"]),e(x["deps"]),pill(x["status"]),link_run(x["run_id"])] for x in q])
+    body+=board(q,filters)+stats_panel(runs)
     body+='<h2 id="runs">Runs et revues</h2>'+table(["Run","Ticket","État","Revue","Début","Fin"],[[link_run(x["id"]),e(x["ticket_id"]),pill(x["status"]),pill(x["review"]),e(x["started_at"]),e(x["finished_at"])] for x in runs])
     body+='<h2 id="publications">Publications et CI</h2>'+table(["Run","PR","Commit","Publication","CI","Observation"],[[link_run(x["run_id"]),e(x["pr_number"]),e(x["commit_sha"][:12]),pill(x["status"]),pill(x["ci"]),e(x["observed_at"])] for x in pubs])
     return page("Dashboard",extra+body)
@@ -128,6 +133,8 @@ def render_detail(data,extra=""):
     r=data["run"]
     body="<h2>"+e(r["ticket_id"])+"</h2><p>"+e(r["id"])+" · "+pill(r["status"])+"</p>"
     body+="<p>Début : "+e(r["started_at"])+" · Fin : "+e(r["finished_at"])+"</p>"
+    from .dashboard_views import budget_panel
+    body+=budget_panel(data["evidence"])
     for name,value in data["evidence"].items():
         body+="<h3>"+e(name)+"</h3><pre>"+e(value)+"</pre>"
     return page("Run",body+extra)
@@ -195,18 +202,27 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.send(401,"Authentication required",challenge=True)
         try:
-            if self.path=="/style.css":
+            from .dashboard_views import filters
+            parsed=urlsplit(self.path)
+            if parsed.scheme or parsed.netloc or parsed.fragment:
+                return self.send(400,"Invalid request target")
+            path=parsed.path
+            try:
+                selected=filters(parsed.query)
+            except ValueError:
+                return self.send(400,"Invalid filters")
+            if path=="/style.css" and not parsed.query:
                 return self.send(200,CSS,"text/css; charset=utf-8")
-            if self.path=="/":
+            if path=="/":
                 from .web_admin import projects_panel
-                return self.send(200,render(snapshot(self.server.root),projects_panel(self.server.root,self.server.csrf)),"text/html; charset=utf-8")
-            project=re.fullmatch(r"/projects/([a-z][a-z0-9-]{0,39})",self.path)
+                return self.send(200,render(snapshot(self.server.root),projects_panel(self.server.root,self.server.csrf),selected),"text/html; charset=utf-8")
+            project=re.fullmatch(r"/projects/([a-z][a-z0-9-]{0,39})",path)
             if project:
                 from .web_admin import project_page
-                content=project_page(self.server.root,project[1],self.server.csrf)
+                content=project_page(self.server.root,project[1],self.server.csrf,selected)
                 if content is not None:
                     return self.send(200,content,"text/html; charset=utf-8")
-            match=re.fullmatch(r"/runs/([a-f0-9]{32})",self.path)
+            match=re.fullmatch(r"/runs/([a-f0-9]{32})",path)
             if match:
                 detail=run_detail(self.server.root,match[1])
                 if detail:

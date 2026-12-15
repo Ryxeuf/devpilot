@@ -50,16 +50,18 @@ def projects_panel(root,csrf=None):
         data.append([label,e(p["remote"]),e("historique" if slug=="archipel" else "observation"),sync])
     return "<h2>Projets</h2>"+table(["Projet","Dépôt","Mode","Action"],data)
 
-def project_page(root,slug,csrf=None):
+def project_page(root,slug,csrf=None,filters=None):
+    from .dashboard_views import board
+    filters=filters or {"q":"","status":"","priority":""}
     from .dashboard import rows,e,table,pill,page,render,snapshot
     if slug=="archipel":
-        return render(snapshot(root),projects_panel(root,csrf))
+        return render(snapshot(root),projects_panel(root,csrf),filters)
     found=rows(root,"projects.sqlite3","projects","SELECT slug,remote,enabled FROM projects WHERE slug=?",(slug,))
     if not found:
         return None
-    issues=rows(root,"projects.sqlite3","project_issues","SELECT number,priority,deps,status FROM project_issues WHERE slug=? ORDER BY priority DESC,number LIMIT 200",(slug,))
+    issues=rows(root,"projects.sqlite3","project_issues","SELECT number,priority,deps,status,payload FROM project_issues WHERE slug=? ORDER BY priority DESC,number LIMIT 200",(slug,))
     body="<h2>"+e(found[0]["remote"])+"</h2><p>Observation uniquement</p>"
-    body+=table(["Issue","Priorité","Dépendances","État"],[[e(x["number"]),e(x["priority"]),e(x["deps"]),pill(x["status"])] for x in issues])
+    body+=board(issues,filters,slug)
     return page("Projet",projects_panel(root,csrf)+body)
 
 def review_form(root,data,csrf):
