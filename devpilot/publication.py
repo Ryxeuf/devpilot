@@ -33,6 +33,31 @@ def approved(state,run_id):
     if not 0<len(patch)<=MAX_DIFF or digest!=row["approved_digest"] or digest!=data.get("candidate_sha256") or data.get("acceptance_verified") is not True:
         raise ValueError("approval evidence mismatch")
     ticket=validate(json.loads(row["ticket_json"]))
+    if ticket.get("profile")=="local-registry":
+        # The generic publication path is deliberately limited to queue-authorized runs.
+        with closing(db_open(state)) as db, db:
+            bindings=db.execute("SELECT * FROM queue WHERE run_id=?",(run_id,)).fetchall()
+        if len(bindings)!=1:
+            raise ValueError("unique generic queue binding required")
+        binding=bindings[0]
+        if (binding["status"] not in ("validated","done") or binding["reservation"]!=run_id
+                or binding["repo"]!=row["repo"] or binding["base"]!=row["base_sha"]
+                or not binding["policy_path"] or not isinstance(binding["policy_sha256"],str)
+                or not re.fullmatch(r"[a-f0-9]{64}",binding["policy_sha256"])
+                or data.get("policy_sha256")!=binding["policy_sha256"]
+                or data.get("validation_profile")!="local-registry"
+                or data.get("status")!="validated" or data.get("checks_executed") is not True):
+            raise ValueError("generic authorization evidence mismatch")
+        if (hashlib.sha256(binding["payload"].encode()).hexdigest()!=binding["digest"]
+                or json.loads(binding["payload"])["ticket"]!=ticket):
+            raise ValueError("generic ticket digest mismatch")
+        checks=data.get("check_results")
+        expected=set(ticket["targeted_checks"]+ticket["global_checks"])
+        if (not isinstance(checks,list) or len(checks)!=len(expected)
+                or any(not isinstance(c,dict) or not isinstance(c.get("id"),str)
+                       or c.get("passed") is not True for c in checks)
+                or {c["id"] for c in checks}!=expected):
+            raise ValueError("generic check evidence mismatch")
     paths=data.get("changed_paths")
     if not isinstance(paths,list) or not paths or any(p not in ticket["allowed_paths"] or not approved_path(p) for p in paths):
         raise ValueError("invalid approved path scope")
