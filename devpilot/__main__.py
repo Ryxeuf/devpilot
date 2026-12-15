@@ -46,11 +46,11 @@ def main():
     queue.add_argument("--diagnostic")
     queue.add_argument("--limit",type=int,default=5)
     pub=sub.add_parser("publication")
-    pub.add_argument("action",choices=("prepare","observe","plan","reconcile","protection","publish"))
+    pub.add_argument("action",choices=("prepare","observe","plan","reconcile","protection","publish","merge"))
     pub.add_argument("run_id",nargs="?")
     pub.add_argument("--state-dir",required=True,type=Path)
     pub.add_argument("--pr",type=int)
-    pub.add_argument("--execute",action="store_true",help="Allow remote draft publication; default is dry run")
+    pub.add_argument("--execute",action="store_true",help="Allow remote publication or merge; default is dry run")
     ci=sub.add_parser("ci",help="Read-only bounded CI monitoring")
     ci.add_argument("action",choices=("watch","list"))
     ci.add_argument("run_id",nargs="?")
@@ -84,6 +84,9 @@ def main():
                 result=protection()
             elif not args.run_id:
                 raise ValueError("run_id required")
+            elif args.action=="merge":
+                from .merger import merge
+                result=merge(args.state_dir,args.run_id,execute=args.execute)
             elif args.action=="publish":
                 from .publisher import publish
                 result=publish(args.state_dir,args.run_id,execute=args.execute)
