@@ -41,7 +41,7 @@ def main():
     queue.add_argument("--repo",type=Path)
     queue.add_argument("--base")
     pub=sub.add_parser("publication")
-    pub.add_argument("action",choices=("prepare","observe"))
+    pub.add_argument("action",choices=("prepare","observe","plan","reconcile"))
     pub.add_argument("run_id")
     pub.add_argument("--state-dir",required=True,type=Path)
     pub.add_argument("--pr",type=int)
@@ -54,7 +54,15 @@ def main():
         import subprocess
         from .publication import prepare,observe
         try:
-            result=prepare(args.state_dir,args.run_id) if args.action=="prepare" else observe(args.state_dir,args.run_id,args.pr)
+            from .lifecycle import plan,reconcile
+            if args.action=="prepare":
+                result=prepare(args.state_dir,args.run_id)
+            elif args.action=="plan":
+                result=plan(args.state_dir,args.run_id)
+            elif args.action=="reconcile":
+                result=reconcile(args.state_dir,args.run_id,args.pr)
+            else:
+                result=observe(args.state_dir,args.run_id,args.pr)
             print(json.dumps(result,indent=2))
             return 0
         except (OSError,ValueError,RuntimeError,sqlite3.Error,subprocess.SubprocessError) as exc:
