@@ -78,3 +78,59 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(classify({"state":"OPEN","statusCheckRollup":[{"state":"FAILURE"}]}),"ci_failed")
         self.assertEqual(classify({"state":"OPEN","statusCheckRollup":[{"status":"IN_PROGRESS"}]}),"ci_pending")
         self.assertEqual(classify({"state":"MERGED"}),"merged")
+
+    def generic_binding(self):
+        from devpilot.queue import db_open
+        with closing(sqlite3.connect(self.state/"runs.sqlite3")) as db, db:
+            ticket=json.loads(db.execute("SELECT ticket_json FROM runs").fetchone()[0])
+            ticket["profile"]="local-registry"
+            db.execute("UPDATE runs SET ticket_json=?",(json.dumps(ticket),))
+        payload=json.dumps({"ticket":ticket,"priority":10,"depends_on":[]},sort_keys=True,separators=(",",":"))
+        with closing(db_open(self.state)) as db, db:
+            db.execute("""INSERT INTO queue(number,digest,payload,priority,deps,status,base,repo,run_id,policy_path,policy_sha256,reservation)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (1,hashlib.sha256(payload.encode()).hexdigest(),payload,10,"[]","validated",self.base,str(self.repo),self.id,"/local/policy.json","b"*64,self.id))
+        path=self.run/"validation.json"
+        data=json.loads(path.read_text())
+        data.update(validation_profile="local-registry",policy_sha256="b"*64,checks_executed=True,
+                    check_results=[{"id":"fixture","passed":True},{"id":"verify","passed":True}])
+        path.write_text(json.dumps(data))
+        self.approve()
+
+    def test_generic_publication_bound(self):
+        self.generic_binding()
+        self.assertEqual(prepare(self.state,self.id)["status"],"prepared")
+
+    def test_generic_policy_mismatch(self):
+        self.generic_binding()
+        path=self.run/"validation.json"
+        data=json.loads(path.read_text())
+        data["policy_sha256"]="c"*64
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError,"authorization evidence mismatch"):
+            prepare(self.state,self.id)
+
+    def test_generic_failed_check(self):
+        self.generic_binding()
+        path=self.run/"validation.json"
+        data=json.loads(path.read_text())
+        data["check_results"][0]["passed"]=False
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError,"check evidence mismatch"):
+            prepare(self.state,self.id)
+
+    def test_generic_missing_binding(self):
+        from devpilot.queue import db_open
+        self.generic_binding()
+        with closing(db_open(self.state)) as db, db:
+            db.execute("DELETE FROM queue")
+        with self.assertRaisesRegex(ValueError,"queue binding required"):
+            prepare(self.state,self.id)
+
+    def test_generic_payload_digest_mismatch(self):
+        from devpilot.queue import db_open
+        self.generic_binding()
+        with closing(db_open(self.state)) as db, db:
+            db.execute("UPDATE queue SET digest=?",("0"*64,))
+        with self.assertRaisesRegex(ValueError,"ticket digest mismatch"):
+            prepare(self.state,self.id)

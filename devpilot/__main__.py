@@ -44,8 +44,8 @@ def main():
     queue.add_argument("--check-policy",type=Path)
     queue.add_argument("--limit",type=int,default=5)
     pub=sub.add_parser("publication")
-    pub.add_argument("action",choices=("prepare","observe","plan","reconcile"))
-    pub.add_argument("run_id")
+    pub.add_argument("action",choices=("prepare","observe","plan","reconcile","protection"))
+    pub.add_argument("run_id",nargs="?")
     pub.add_argument("--state-dir",required=True,type=Path)
     pub.add_argument("--pr",type=int)
     lab = sub.add_parser("lab")
@@ -57,8 +57,12 @@ def main():
         import subprocess
         from .publication import prepare,observe
         try:
-            from .lifecycle import plan,reconcile
-            if args.action=="prepare":
+            from .lifecycle import plan,reconcile,protection
+            if args.action=="protection":
+                result=protection()
+            elif not args.run_id:
+                raise ValueError("run_id required")
+            elif args.action=="prepare":
                 result=prepare(args.state_dir,args.run_id)
             elif args.action=="plan":
                 result=plan(args.state_dir,args.run_id)

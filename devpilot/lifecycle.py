@@ -25,15 +25,7 @@ def plan(state,run_id):
         raise ValueError("remote main advanced; new validation and approval required")
     if git(repo,"remote","get-url","--push","origin") not in ("https://github.com/"+REPO+".git","https://github.com/"+REPO,"git@github.com:"+REPO+".git","ssh://git@github.com/"+REPO+".git"):
         raise ValueError("push destination mismatch")
-    # Read-only diagnostic. Missing permission or missing protection is not success.
-    try:
-        protected=json.loads(subprocess.check_output(["gh","api","repos/"+REPO+"/branches/main/protection"],timeout=30))
-        checks=protected.get("required_status_checks") or {}
-        contexts=sorted(set(checks.get("contexts",[])+[c["context"] for c in checks.get("checks",[])]))
-        policy={"readable":True,"strict":checks.get("strict") is True,"required_checks":contexts,
-                "enforce_admins":(protected.get("enforce_admins") or {}).get("enabled") is True}
-    except (subprocess.SubprocessError,ValueError,KeyError,AttributeError,TypeError):
-        policy={"readable":False,"strict":False,"required_checks":[],"enforce_admins":False}
+    policy=protection()
     return {"run_id":run_id,"repo":str(repo),"base":p["base_sha"],"branch":branch,
             "commit":p["commit_sha"],"policy":policy,"automatic_publication":False,
             "manual_push_argv":["git","-C",str(repo),"push","origin",p["commit_sha"]+":refs/heads/"+branch],
@@ -65,3 +57,49 @@ def reconcile(state,run_id,number):
             raise ValueError("queue association inconsistent")
         db.execute("UPDATE queue SET status='done' WHERE number=?",(rows[0]["number"],))
     return dict(result,queue_done=True,issue=rows[0]["number"],merge_commit=merge)
+
+def protection():
+    """Read-only diagnostic of effective rules; never authorizes publication."""
+    def read(path):
+        return json.loads(subprocess.check_output(
+            ["gh","api","repos/"+REPO+"/"+path],timeout=30,stderr=subprocess.PIPE))
+    errors=(subprocess.SubprocessError,OSError,ValueError,KeyError,AttributeError,TypeError)
+    result={"readable":False,"strict":False,"required_checks":[],"enforce_admins":False,
+            "rulesets_readable":False,"rulesets":[],"bypass_verified":False,
+            "pull_request_required":False,"automatic_publication":False}
+    try:
+        classic=read("branches/main/protection")
+        checks=classic.get("required_status_checks") or {}
+        result.update(readable=True,strict=checks.get("strict") is True,
+            required_checks=sorted(set(checks.get("contexts",[])+[c["context"] for c in checks.get("checks",[])])),
+            enforce_admins=(classic.get("enforce_admins") or {}).get("enabled") is True)
+    except errors:
+        pass
+    try:
+        rules=read("rules/branches/main")
+        if not isinstance(rules,list) or any(not isinstance(rule,dict) for rule in rules):
+            raise ValueError("invalid effective rules")
+        ids=sorted({rule["ruleset_id"] for rule in rules})
+        if any(type(i) is not int or i<1 for i in ids):
+            raise ValueError("invalid ruleset identity")
+        details=[]
+        for i in ids:
+            detail=read("rulesets/"+str(i))
+            if detail.get("id")!=i or detail.get("enforcement")!="active":
+                raise ValueError("ruleset identity or enforcement mismatch")
+            details.append({"id":i,"name":detail.get("name"),
+                "bypass_known":isinstance(detail.get("bypass_actors"),list),
+                "bypass_actors":detail.get("bypass_actors")})
+        required=[rule["parameters"] for rule in rules if rule["type"]=="required_status_checks"]
+        contexts={c["context"] for params in required for c in params["required_status_checks"]}
+        result.update(rulesets_readable=True,rulesets=details,
+            required_checks=sorted(set(result["required_checks"])|contexts),
+            strict=result["strict"] or any(params.get("strict_required_status_checks_policy") is True for params in required),
+            pull_request_required=any(rule["type"]=="pull_request" for rule in rules),
+            bypass_verified=bool(details) and all(x["bypass_known"] and not x["bypass_actors"] for x in details),
+            ruleset_checks=[c for params in required for c in params["required_status_checks"]],
+            deletion_blocked=any(rule["type"]=="deletion" for rule in rules),
+            force_push_blocked=any(rule["type"]=="non_fast_forward" for rule in rules))
+    except errors:
+        pass
+    return result
