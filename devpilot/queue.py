@@ -1,6 +1,8 @@
 """Read-only ingestion from the approved GitHub repository."""
 from contextlib import closing
 import hashlib
+import fcntl
+import uuid
 import json
 import re
 import sqlite3
@@ -23,6 +25,13 @@ def db_open(state):
         number INTEGER PRIMARY KEY, digest TEXT NOT NULL, payload TEXT NOT NULL,
         priority INTEGER NOT NULL, deps TEXT NOT NULL, status TEXT NOT NULL,
         base TEXT, repo TEXT, run_id TEXT, error TEXT)""")
+    # Serialize schema upgrade for existing local queues.
+    db.execute('BEGIN IMMEDIATE')
+    columns={row[1] for row in db.execute('PRAGMA table_info(queue)')}
+    for name in ('policy_path','policy_sha256','reservation'):
+        if name not in columns:
+            db.execute('ALTER TABLE queue ADD COLUMN '+name+' TEXT')
+    db.commit()
     return db
 
 def parse_issue(issue):
@@ -42,9 +51,13 @@ def parse_issue(issue):
     if not isinstance(obj,dict) or set(obj)!={"ticket","priority","depends_on"}:
         raise ValueError("invalid envelope")
     ticket=validate(obj["ticket"])
-    if not is_m2(ticket):
-        raise ValueError("only the approved Archipel M2 profile is supported")
-    approve(ticket)
+    if ticket.get("profile")=="local-registry":
+        if is_m2(ticket):
+            raise ValueError("conflicting historical M2 identifier")
+    elif is_m2(ticket):
+        approve(ticket)
+    else:
+        raise ValueError("unsupported queue profile")
     if type(obj["priority"]) is not int or not 0<=obj["priority"]<=100:
         raise ValueError("priority outside 0..100")
     deps=obj["depends_on"]
@@ -83,9 +96,9 @@ def sync(state,issues):
             if old["status"] in ("running","validated","rejected","failed","done"):
                 continue
             if new is None:
-                db.execute("UPDATE queue SET status='withdrawn',base=NULL,repo=NULL WHERE number=?",(old["number"],))
+                db.execute("UPDATE queue SET status='withdrawn',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL WHERE number=?",(old["number"],))
             elif new[1]!=old["digest"] or old["status"]=="withdrawn":
-                db.execute("UPDATE queue SET digest=?,payload=?,priority=?,deps=?,status='pending',base=NULL,repo=NULL WHERE number=?",(*new[1:],old["number"]))
+                db.execute("UPDATE queue SET digest=?,payload=?,priority=?,deps=?,status='pending',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL WHERE number=?",(*new[1:],old["number"]))
         for row in rows.values():
             db.execute("INSERT OR IGNORE INTO queue(number,digest,payload,priority,deps,status) VALUES(?,?,?,?,?,'pending')",row)
     return {"imported":len(rows),"errors":errors,"execution_enabled":False}
@@ -94,7 +107,7 @@ def listing(state):
     with closing(db_open(state)) as db, db:
         return [dict(r) for r in db.execute("SELECT * FROM queue ORDER BY priority DESC,number")]
 
-def authorize(state,number,digest,repo,base):
+def authorize(state,number,digest,repo,base,policy_path=None):
     from .worker import git
     repo=Path(repo).resolve(strict=True)
     if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}",base) or git(repo,"rev-parse","--verify",base+"^{commit}")!=base:
@@ -103,13 +116,26 @@ def authorize(state,number,digest,repo,base):
         raise ValueError("repository root required")
     with closing(db_open(state)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        cur=db.execute("UPDATE queue SET status='ready',repo=?,base=? WHERE number=? AND digest=? AND status='pending'",
-                       (str(repo),base,number,digest))
+        row=db.execute("SELECT payload FROM queue WHERE number=? AND digest=? AND status='pending'",(number,digest)).fetchone()
+        if row is None:
+            raise ValueError("pending issue or digest mismatch")
+        ticket=json.loads(row["payload"])["ticket"]
+        policy_digest=None
+        if ticket.get("profile")=="local-registry":
+            from .registry import load
+            if policy_path is None:
+                raise ValueError("local-registry authorization requires --check-policy")
+            policy_digest=load(policy_path,repo,base,ticket).digest
+            policy_path=str(Path(policy_path).absolute())
+        elif policy_path is not None:
+            raise ValueError("policy requires local-registry profile")
+        cur=db.execute("UPDATE queue SET status='ready',repo=?,base=?,policy_path=?,policy_sha256=?,reservation=NULL,error=NULL WHERE number=? AND digest=? AND status='pending'",
+                       (str(repo),base,policy_path,policy_digest,number,digest))
         if cur.rowcount!=1:
             raise ValueError("pending issue or digest mismatch")
-    return {"number":number,"status":"ready","base":base}
+    return {"number":number,"status":"ready","base":base,"policy_sha256":policy_digest}
 
-def dispatch(state):
+def _dispatch(state):
     from .worker import run_once
     from .budget import Budget
     sync(state,fetch_issues())
@@ -125,20 +151,119 @@ def dispatch(state):
         if json.loads(row["deps"]):
             from .lifecycle import remote_main
             if row["base"]!=remote_main():
-                db.execute("UPDATE queue SET status='pending',base=NULL,repo=NULL WHERE number=?",(row["number"],))
+                db.execute("UPDATE queue SET status='pending',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL WHERE number=?",(row["number"],))
                 return {"status":"reauthorize","number":row["number"]}
-        db.execute("UPDATE queue SET status='running' WHERE number=?",(row["number"],))
+        ticket=json.loads(row["payload"])["ticket"]
+        options={}
+        if ticket.get("profile")=="local-registry":
+            from .registry import load
+            from .lifecycle import remote_main
+            try:
+                if row["base"]!=remote_main():
+                    raise ValueError("remote main advanced")
+                if not row["policy_path"] or not row["policy_sha256"]:
+                    raise ValueError("missing policy approval")
+                policy=load(row["policy_path"],row["repo"],row["base"],ticket)
+                if policy.digest!=row["policy_sha256"]:
+                    raise ValueError("policy digest changed")
+                options={"policy_path":row["policy_path"],"expected_policy_sha256":row["policy_sha256"]}
+            except (OSError,ValueError) as exc:
+                db.execute("UPDATE queue SET status='pending',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL,error=? WHERE number=?",(str(exc)[:2000],row["number"]))
+                return {"status":"reauthorize","number":row["number"],"reason":str(exc)}
+        reservation=uuid.uuid4().hex
+        db.execute("UPDATE queue SET status='running',reservation=?,run_id=NULL,error=NULL WHERE number=?",(reservation,row["number"]))
     try:
         result=run_once(json.loads(row["payload"])["ticket"],row["repo"],row["base"],state,
                         "opencode",allow_experimental=True,validate_checks=True,
-                        budget=Budget(16,16384,900),approved_base=row["base"])
+                        budget=Budget(16,16384,900),approved_base=row["base"],reserved_run_id=reservation,**options)
         status=result["status"]
+        if result.get("run_id")!=reservation:
+            raise ValueError("worker reservation mismatch")
         if status not in ("validated","rejected"):
             raise ValueError("unexpected worker result")
     except (Exception,KeyboardInterrupt) as exc:
+        # Keep reservation for explicit recovery: the worker may already have committed evidence.
         with closing(db_open(state)) as db, db:
-            db.execute("UPDATE queue SET status='failed',error=? WHERE number=?",(str(exc)[:2000],row["number"]))
+            db.execute("UPDATE queue SET error=? WHERE number=? AND reservation=?",(str(exc)[:2000],row["number"],reservation))
         raise
     with closing(db_open(state)) as db, db:
-        db.execute("UPDATE queue SET status=?,run_id=? WHERE number=?",(status,result["run_id"],row["number"]))
+        db.execute("UPDATE queue SET status=?,run_id=? WHERE number=? AND reservation=? AND status='running'",(status,result["run_id"],row["number"],reservation))
     return {"number":row["number"],**result}
+
+def queue_lock(state):
+    from contextlib import contextmanager
+    @contextmanager
+    def lock():
+        root=Path(state)
+        root.mkdir(parents=True,mode=0o700,exist_ok=True)
+        with (root/"queue-dispatch.lock").open("a") as stream:
+            try:
+                fcntl.flock(stream,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise ValueError("another queue dispatcher is active") from exc
+            yield
+    return lock()
+
+
+def dispatch(state):
+    with queue_lock(state):
+        return _dispatch(state)
+
+
+def drain(state,limit=5):
+    """Bounded sequential execution, never publish or promote dependencies."""
+    if type(limit) is not int or not 1<=limit<=20:
+        raise ValueError("drain limit must be 1..20")
+    results=[]
+    with queue_lock(state):
+        for _ in range(limit):
+            result=_dispatch(state)
+            if result["status"] not in ("validated","rejected","reauthorize"):
+                return {"status":result["status"],"results":results}
+            results.append(result)
+            if result["status"]=="rejected":
+                return {"status":"rejected","results":results}
+    return {"status":"limit","results":results}
+
+
+def recover(state,number):
+    """Manual recovery only; never retry automatically or infer a missing run."""
+    root=Path(state)
+    with queue_lock(root):
+        with (root/"worker.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise ValueError("worker still active") from exc
+            with closing(db_open(root)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                row=db.execute("SELECT * FROM queue WHERE number=? AND status='running'",(number,)).fetchone()
+                if not row or not row["reservation"]:
+                    raise ValueError("no recoverable reservation")
+                reserved=row["reservation"]
+                run=None
+                if (root/"runs.sqlite3").is_file():
+                    with closing(sqlite3.connect(root/"runs.sqlite3")) as runs:
+                        runs.row_factory=sqlite3.Row
+                        if runs.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='runs'").fetchone():
+                            run=runs.execute("SELECT * FROM runs WHERE id=?",(reserved,)).fetchone()
+                if run is None:
+                    if (root/"runs"/reserved).exists():
+                        raise ValueError("orphaned evidence requires manual inspection")
+                    db.execute("UPDATE queue SET status='pending',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL,error='reservation interrupted before worker run' WHERE number=?",(number,))
+                    return {"number":number,"status":"reauthorize"}
+                if run["status"] not in ("validated","rejected","failed"):
+                    raise ValueError("worker run not terminal; manual investigation required")
+                ticket=json.loads(row["payload"])["ticket"]
+                if json.loads(run["ticket_json"])!=ticket or run["repo"]!=row["repo"] or run["base_sha"]!=row["base"]:
+                    raise ValueError("reservation identity mismatch")
+                if run["status"] in ("validated","rejected"):
+                    evidence=json.loads((root/"runs"/reserved/"validation.json").read_text())
+                    if evidence.get("status")!=run["status"] or evidence.get("acceptance_verified") is not (run["status"]=="validated"):
+                        raise ValueError("validation evidence mismatch")
+                    if evidence.get("candidate_sha256")!=hashlib.sha256((root/"runs"/reserved/"candidate.diff").read_bytes()).hexdigest():
+                        raise ValueError("candidate digest mismatch")
+                    if row["policy_sha256"] and evidence.get("policy_sha256")!=row["policy_sha256"]:
+                        raise ValueError("validation policy mismatch")
+                db.execute("UPDATE queue SET status=?,run_id=?,error=? WHERE number=?",(run["status"],reserved,run["error"],number))
+                return {"number":number,"status":run["status"],"run_id":reserved}
