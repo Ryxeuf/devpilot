@@ -19,3 +19,5 @@
 - https://github.com/Ryxeuf/archipel/issues/14
 - https://github.com/Ryxeuf/archipel/issues/15
 - https://github.com/Ryxeuf/archipel/issues/16
+
+16/12/2026 — PERF-01 Archipel prep #18 merged 40451993c0de0fde125d9d42871b535c6f30f673. Maintainer baseline logs: Perf disabled PASS; enabled assertion Missing opt-in performance API (expected); crew, atlas, course, M2 historical suite PASS; motion stalls 0, maxStep 0.4500000000000455. No actual browser measurement. Policy generator pins this exact base, editable play.html and PROJECT_STATUS.md only, five independent checks, at most two attempts, repair restricted to recognized assertion category (Python wrapper around Node may classify failure as unknown; do not assume repair). Label ready after policy preparation, explicit local authorization still required. Browser smoke test of candidate mandatory before approval. No code change in DevPilot engine. No automatic remote writes.
