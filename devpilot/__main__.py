@@ -62,6 +62,11 @@ def main():
     service.add_argument("--state-dir",required=True,type=Path)
     service.add_argument("--interval",type=int,default=60)
     service.add_argument("--execute-work",action="store_true",help="Execute already locally authorized tickets")
+    projects=sub.add_parser("projects",help="Local project registry and observation-only imports")
+    projects.add_argument("action",choices=("list","add","sync","backlog"))
+    projects.add_argument("--state-dir",required=True,type=Path)
+    projects.add_argument("--slug")
+    projects.add_argument("--remote")
     dashboard=sub.add_parser("dashboard",help="Authenticated read-only dashboard (loopback by default)")
     dashboard.add_argument("--state-dir",required=True,type=Path)
     dashboard.add_argument("--port",type=int,default=8765)
@@ -74,6 +79,28 @@ def main():
     lab.add_argument("name", choices=("ollama", "inference", "streaming", "live", "opencode", "opencode-read", "opencode-edit"))
     lab.add_argument("--state-dir", type=Path, default=Path.home()/".local/state/devpilot/labs")
     args = parser.parse_args()
+    if args.command=="projects":
+        import sqlite3
+        import subprocess
+        from . import projects
+        try:
+            if args.action=="list":
+                result=projects.listing(args.state_dir)
+            elif not args.slug:
+                raise ValueError("--slug required")
+            elif args.action=="add":
+                if not args.remote:
+                    raise ValueError("--remote required")
+                result=projects.register(args.state_dir,args.slug,args.remote)
+            elif args.action=="sync":
+                result=projects.sync(args.state_dir,args.slug)
+            else:
+                result=projects.backlog(args.state_dir,args.slug)
+            print(json.dumps(result,indent=2))
+            return 0
+        except (OSError,ValueError,TypeError,KeyError,AttributeError,sqlite3.Error,subprocess.SubprocessError) as exc:
+            print(f"Projects blocked: {exc}",file=sys.stderr)
+            return 1
     if args.command=="dashboard":
         from .dashboard import serve
         try:
