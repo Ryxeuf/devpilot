@@ -94,5 +94,7 @@ def screen(data,view):
     if view=="publications":
         return shell("Publications et CI",publications_panel(data["publications"]),"publications")
     if view=="stats":
-        return shell("Statistiques",stats_panel(data["runs"]),"stats")
+        return shell("Statistiques",'<p><a class="action-link" href="/resources">Ressources système · temps réel</a></p>'+stats_panel(data["runs"]),"stats")
     raise ValueError("unknown screen")
+
+CSS += ".spark{display:flex;gap:2px;align-items:center;min-height:30px;overflow:hidden}.spark meter,.spark span{flex:1;min-width:0;width:4px;height:24px}.spark meter{writing-mode:vertical-lr;direction:rtl}"

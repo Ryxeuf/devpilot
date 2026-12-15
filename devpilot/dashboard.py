@@ -222,6 +222,10 @@ class Handler(BaseHTTPRequestHandler):
                     from .web_admin import project_page
                     return self.send(200,project_page(self.server.root,"archipel",self.server.csrf,selected),"text/html; charset=utf-8")
                 return self.send(200,overview(snapshot(self.server.root)),"text/html; charset=utf-8")
+            if path=="/resources" and not parsed.query:
+                from .resources import render as render_resources
+                history,error=self.server.monitor.snapshot()
+                return self.send(200,render_resources(history,error),"text/html; charset=utf-8")
             views={"/runs":"runs","/publications":"publications","/statistics":"stats"}
             if path in views and not parsed.query:
                 from .dashboard_layout import screen
@@ -317,6 +321,8 @@ def server(state,port=8765,*,host="127.0.0.1",lan_cidr=None,allow_insecure_lan=F
     password=token(root)
     http=HTTPServer((host,port),Handler)
     try:
+        from .resources import Monitor
+        http.monitor=Monitor(root)
         http.root=root
         http.password=password
         http.csrf=secrets.token_urlsafe(32) if enable_admin else None
@@ -339,8 +345,11 @@ def serve(state,port=8765,**kwargs):
         if http.scheme=="http" and not http.server_address[0].startswith("127."):
             print("WARNING: LAN HTTP is unencrypted; use only a trusted private network.",flush=True)
         print("Username: devpilot; password in dashboard.token",flush=True)
+        http.monitor.start()
         try:
             http.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            http.monitor.close()
     return 0
