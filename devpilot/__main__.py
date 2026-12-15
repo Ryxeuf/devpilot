@@ -44,10 +44,11 @@ def main():
     queue.add_argument("--check-policy",type=Path)
     queue.add_argument("--limit",type=int,default=5)
     pub=sub.add_parser("publication")
-    pub.add_argument("action",choices=("prepare","observe","plan","reconcile","protection"))
+    pub.add_argument("action",choices=("prepare","observe","plan","reconcile","protection","publish"))
     pub.add_argument("run_id",nargs="?")
     pub.add_argument("--state-dir",required=True,type=Path)
     pub.add_argument("--pr",type=int)
+    pub.add_argument("--execute",action="store_true",help="Allow remote draft publication; default is dry run")
     lab = sub.add_parser("lab")
     lab.add_argument("name", choices=("ollama", "inference", "streaming", "live", "opencode", "opencode-read", "opencode-edit"))
     lab.add_argument("--state-dir", type=Path, default=Path.home()/".local/state/devpilot/labs")
@@ -62,6 +63,9 @@ def main():
                 result=protection()
             elif not args.run_id:
                 raise ValueError("run_id required")
+            elif args.action=="publish":
+                from .publisher import publish
+                result=publish(args.state_dir,args.run_id,execute=args.execute)
             elif args.action=="prepare":
                 result=prepare(args.state_dir,args.run_id)
             elif args.action=="plan":
