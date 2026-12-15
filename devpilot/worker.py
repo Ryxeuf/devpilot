@@ -1,4 +1,5 @@
 """Local orchestration rehearsal; never execute ticket commands or a real LLM."""
+from contextlib import closing
 import fcntl
 import json
 import re
@@ -38,12 +39,20 @@ class OpenCodeAgent:
         raise ValueError('OpenCode execution is disabled pending isolation acceptance')
 
 
-def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experimental=False, validate_checks=False, budget=None, approved_base=None):
+def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experimental=False, validate_checks=False, budget=None, approved_base=None, policy_path=None):
     """Run one approved ticket against a pinned local commit, retaining evidence."""
     ticket = validate(ticket)
     if agent not in ('simulated','opencode') or (agent=='opencode' and not allow_experimental):
         raise ValueError('Only simulated agent enabled by default; experimental candidate requires explicit opt-in')
-    if validate_checks:
+    policy = None
+    if ticket.get('profile') == 'local-registry':
+        if not policy_path or not validate_checks or agent != 'opencode':
+            raise ValueError('local-registry requires explicit policy and experimental validation')
+        from .registry import load
+        policy = load(policy_path, repo, base, ticket)
+    elif policy_path is not None:
+        raise ValueError('policy requires local-registry profile')
+    if validate_checks and policy is None:
         if agent!='opencode':
             raise ValueError('checks require OpenCode candidate')
         from .checks import approve
@@ -71,7 +80,7 @@ def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experime
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise ValueError('Another worker holds this state directory') from exc
-        with sqlite3.connect(state / 'runs.sqlite3') as db:
+        with closing(sqlite3.connect(state / 'runs.sqlite3')) as db, db:
             db.execute('''CREATE TABLE IF NOT EXISTS runs (
                 id TEXT PRIMARY KEY, ticket_id TEXT NOT NULL, ticket_json TEXT NOT NULL,
                 repo TEXT NOT NULL, base_sha TEXT NOT NULL, worktree TEXT NOT NULL,
@@ -107,7 +116,7 @@ def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experime
                     raise RuntimeError('Worktree not clean before simulation')
                 if agent=='opencode':
                     from .repair import execute
-                    result=execute(ticket,worktree,validate_checks,event,budget=budget)
+                    result=execute(ticket,worktree,validate_checks,event,budget=budget,**({'policy':policy} if policy is not None else {}))
                     event('agent_finished',**result)
                     if git(worktree,'status','--porcelain=v1','--untracked-files=all'):
                         raise RuntimeError('Trusted worktree changed')

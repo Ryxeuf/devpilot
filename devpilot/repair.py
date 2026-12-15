@@ -25,10 +25,10 @@ def baseline(ticket,worktree,evidence):
             raise ValueError("baseline regression suite failed: "+name)
 
 
-def execute(ticket,worktree,validate_checks,event, *, budget=None):
+def execute(ticket,worktree,validate_checks,event, *, budget=None, policy=None):
     root=worktree.parent
     limit=ticket["max_attempts"] if validate_checks else 1
-    if validate_checks:
+    if validate_checks and policy is None:
         baseline(ticket,worktree,root)
     feedback=()
     history=[]
@@ -38,7 +38,7 @@ def execute(ticket,worktree,validate_checks,event, *, budget=None):
         event("attempt_started",attempt=number)
         try:
             result=run_candidate(ticket,worktree,validate_checks=validate_checks,
-                                 evidence=evidence,feedback=feedback,**({'budget':budget} if budget is not None else {}))
+                                 evidence=evidence,feedback=feedback,**({'budget':budget} if budget is not None else {}), **({'policy':policy} if policy is not None else {}))
         except (Exception,KeyboardInterrupt):
             event("attempt_aborted",attempt=number)
             raise
@@ -46,7 +46,7 @@ def execute(ticket,worktree,validate_checks,event, *, budget=None):
         history.append({"attempt":number,"status":result["status"],"directory":evidence.name})
         # Scope errors, infrastructure failure and missing trace are not automatically retried.
         feedback=tuple(item["id"] for item in result.get("check_results",[]) if not item["passed"])
-        if result["status"]!="rejected" or not feedback or result.get("isolation_preflight") is False:
+        if result["status"]!="rejected" or not feedback or result.get("isolation_preflight") is False or policy is not None:
             break
     result=dict(result,attempts=history,approval_status="pending" if result["status"]=="validated" else "not_eligible",
                 candidate_sha256=hashlib.sha256((evidence/"candidate.diff").read_bytes()).hexdigest())

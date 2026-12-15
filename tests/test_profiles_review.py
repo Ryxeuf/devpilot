@@ -1,3 +1,4 @@
+from contextlib import closing
 import hashlib
 import json
 import sqlite3
@@ -40,7 +41,7 @@ class ReviewTests(unittest.TestCase):
         (self.run/"candidate.diff").write_text("candidate")
         self.digest=hashlib.sha256(b"candidate").hexdigest()
         (self.run/"validation.json").write_text(json.dumps({"status":"validated","acceptance_verified":True,"candidate_sha256":self.digest}))
-        with sqlite3.connect(self.root/"runs.sqlite3") as db:
+        with closing(sqlite3.connect(self.root/"runs.sqlite3")) as db, db:
             db.execute("CREATE TABLE runs(id,ticket_id,status,base_sha,started_at)")
             db.execute("INSERT INTO runs VALUES(?,?,?,?,?)",(self.id,"T","validated","b"*40,"now"))
 

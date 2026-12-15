@@ -1,4 +1,5 @@
 """Local human decision tied to the exact candidate and base. No Git writes."""
+from contextlib import closing
 import hashlib
 import json
 import re
@@ -15,7 +16,7 @@ def connect(state):
     return db
 
 def list_runs(state):
-    with connect(state) as db:
+    with closing(connect(state)) as db, db:
         return [dict(row) for row in db.execute("""SELECT r.id,r.ticket_id,r.status,r.base_sha,
             r.started_at, v.decision AS review FROM runs r LEFT JOIN reviews v ON r.id=v.run_id
             ORDER BY r.started_at DESC LIMIT 50""")]
@@ -26,7 +27,7 @@ def decide(state,run_id,digest,decision,note):
     if decision not in ("approved","rejected") or not note.strip() or len(note)>2000:
         raise ValueError("decision and nonempty note required")
     root=Path(state)/"runs"/run_id
-    with connect(state) as db:
+    with closing(connect(state)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         row=db.execute("SELECT status,base_sha FROM runs WHERE id=?",(run_id,)).fetchone()
         if row is None or row["status"]!="validated":

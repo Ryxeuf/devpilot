@@ -35,13 +35,13 @@ def projection(before):
     return {k:v for k,v in before.items() if k in files|dirs}
 
 
-def sandbox(workspace):
+def sandbox(workspace, cwd="/workspace/archipel-m2/multiplayer"):
     return ["bwrap","--unshare-all","--die-with-parent","--new-session",
             "--ro-bind","/usr","/usr","--symlink","usr/lib","/lib","--symlink","usr/lib","/lib64",
             "--symlink","usr/bin","/bin","--proc","/proc","--dev","/dev",
             "--tmpfs","/tmp","--dir","/home","--ro-bind",str(workspace),"/workspace",
             "--clearenv","--setenv","HOME","/tmp","--setenv","PATH","/usr/bin",
-            "--chdir","/workspace/archipel-m2/multiplayer"]
+            "--chdir",cwd]
 
 
 # Fixed trusted harness: no candidate-selected command, no host network.
@@ -97,9 +97,9 @@ print('M2 extreme, fractional and boundary coordinate guard PASS')
 LIMITS="import resource,os,sys; resource.setrlimit(resource.RLIMIT_FSIZE,(8388608,8388608)); os.execvp(sys.argv[1],sys.argv[1:])"
 
 
-def run_check(workspace,command,log,timeout=90):
+def run_check(workspace,command,log,timeout=90, *, cwd=None):
     with log.open("wb") as out:
-        p=subprocess.Popen(sandbox(workspace)+["/usr/bin/python3","-B","-c",LIMITS,*command],
+        p=subprocess.Popen((sandbox(workspace) if cwd is None else sandbox(workspace,cwd))+["/usr/bin/python3","-B","-c",LIMITS,*command],
                            stdin=subprocess.DEVNULL,stdout=out,stderr=subprocess.STDOUT,
                            start_new_session=True,close_fds=True)
         try:

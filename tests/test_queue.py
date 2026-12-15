@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import tempfile
 import unittest
@@ -24,7 +25,7 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(queue.listing(self.state)[0]["status"],"pending")
 
     def ready(self):
-        with queue.db_open(self.state) as db:
+        with closing(queue.db_open(self.state)) as db, db:
             db.execute("UPDATE queue SET status='ready',base='base',repo='repo'")
 
     def test_change_revokes(self):
@@ -72,7 +73,7 @@ class QueueTests(unittest.TestCase):
     def test_running_blocks(self):
         issues=[self.issue()]
         queue.sync(self.state,issues)
-        with queue.db_open(self.state) as db:
+        with closing(queue.db_open(self.state)) as db, db:
             db.execute("UPDATE queue SET status='running'")
         with patch("devpilot.queue.fetch_issues",return_value=issues):
             with self.assertRaises(ValueError):

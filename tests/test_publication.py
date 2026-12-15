@@ -1,3 +1,4 @@
+from contextlib import closing
 import hashlib
 import json
 import sqlite3
@@ -37,7 +38,7 @@ class PublicationTests(unittest.TestCase):
         ticket={"schema_version":1,"id":"FIXTURE","objective":"change a","context_paths":["sample.py"],
             "allowed_paths":["sample.py"],"acceptance_criteria":["a equals 2"],"targeted_checks":["fixture"],
             "global_checks":["verify"],"max_attempts":1}
-        with sqlite3.connect(self.state/"runs.sqlite3") as db:
+        with closing(sqlite3.connect(self.state/"runs.sqlite3")) as db, db:
             db.execute("CREATE TABLE runs(id,ticket_id,status,base_sha,repo,ticket_json)")
             db.execute("INSERT INTO runs VALUES(?,?,?,?,?,?)",(self.id,"FIXTURE","validated",self.base,str(self.repo),json.dumps(ticket)))
 
