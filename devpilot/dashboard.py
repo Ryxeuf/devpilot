@@ -1,0 +1,272 @@
+"""Authenticated read-only dashboard. Loopback default, explicit private LAN opt-in."""
+from contextlib import closing
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from html import escape
+import base64
+import hashlib
+import hmac
+import ipaddress
+import ssl
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+import stat
+
+LIMIT=200
+MAX_FILE=262144
+ID=re.compile(r"[a-f0-9]{32}")
+CSS="""*{box-sizing:border-box}body{margin:0;background:#101722;color:#e4e9f1;font:15px system-ui,sans-serif}main{max-width:1200px;margin:auto;padding:24px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #344255;padding-bottom:16px}h1{font-size:25px;margin:0}h2{font-size:19px;margin-top:30px}h3{font-size:16px}a{color:#8ed4ff}small,.muted{color:#a7b6c8}nav{display:flex;flex-wrap:wrap;gap:16px;margin:18px 0}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}.card{background:#1b2635;border:1px solid #344255;border-radius:10px;padding:16px}.number{font-size:26px;font-weight:650}.scroll{overflow:auto;border:1px solid #344255;border-radius:8px}table{border-collapse:collapse;width:100%;text-align:left}th,td{padding:10px 12px;border-bottom:1px solid #344255;vertical-align:top}th{background:#1b2635}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b111a;padding:14px;border:1px solid #344255;border-radius:8px;font-size:12px}.pill{display:inline-block;padding:3px 8px;border:1px solid #52647a;border-radius:20px}.good{color:#8ee1b3}.bad{color:#ffb4a9}.warn{color:#f5d17c}footer{margin-top:30px;color:#a7b6c8}@media(max-width:600px){main{padding:14px}td,th{padding:8px}h1{font-size:22px}}"""
+
+def e(value):
+    return escape(str(value if value is not None else "—"),quote=True)
+
+def read_file(root,parts,limit=MAX_FILE):
+    # Every component is opened relative to its parent, without following
+    # symlinks. No candidate-controlled path is accepted from HTTP.
+    fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        for part in parts[:-1]:
+            nxt=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+            os.close(fd)
+            fd=nxt
+        leaf=os.open(parts[-1],os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=fd)
+        with os.fdopen(leaf,"rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise ValueError("not a regular evidence file")
+            raw=stream.read(limit+1)
+        if len(raw)>limit:
+            return raw[:limit].decode("utf-8",errors="replace")+"\n[truncated]"
+        return raw.decode("utf-8",errors="replace")
+    finally:
+        os.close(fd)
+
+def optional_file(root,parts):
+    try:
+        return read_file(root,parts)
+    except FileNotFoundError:
+        return None
+
+def rows(root,filename,table,sql,args=()):
+    path=root/filename
+    if not path.exists():
+        return []
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("invalid database path")
+    with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=2)) as db:
+        db.row_factory=sqlite3.Row
+        db.execute("PRAGMA query_only=ON")
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
+            return []
+        return [dict(row) for row in db.execute(sql,args)]
+
+def snapshot(root):
+    root=Path(root).resolve()
+    service=optional_file(root,["service-status.json"])
+    service=json.loads(service) if service else {"status":"never_run"}
+    backlog=rows(root,"queue.sqlite3","queue","SELECT number,priority,deps,status,run_id,base FROM queue ORDER BY priority DESC,number LIMIT ?",(LIMIT,))
+    runs=rows(root,"runs.sqlite3","runs","SELECT id,ticket_id,status,started_at,finished_at FROM runs ORDER BY started_at DESC LIMIT ?",(LIMIT,))
+    reviews=rows(root,"runs.sqlite3","reviews","SELECT run_id,decision FROM reviews LIMIT ?",(LIMIT,))
+    decisions={row["run_id"]:row["decision"] for row in reviews}
+    for run in runs:
+        run["review"]=decisions.get(run["id"])
+    publications=rows(root,"runs.sqlite3","publications","SELECT run_id,pr_number,commit_sha,status FROM publications ORDER BY pr_number DESC LIMIT ?",(LIMIT,))
+    observations=rows(root,"runs.sqlite3","ci_observations","SELECT run_id,status,observed_at FROM ci_observations ORDER BY observed_at DESC LIMIT ?",(LIMIT,))
+    observed={row["run_id"]:row for row in observations}
+    for pub in publications:
+        pub["ci"]=observed.get(pub["run_id"],{}).get("status")
+        pub["observed_at"]=observed.get(pub["run_id"],{}).get("observed_at")
+    # Only expose selected supervisor fields, not arbitrary local paths/errors.
+    service={k:service.get(k) for k in ("status","started_at","finished_at","execution_enabled","remote_writes")}
+    return {"service":service,"queue":backlog,"runs":runs,"publications":publications}
+
+def run_detail(root,run_id):
+    root=Path(root).resolve()
+    if not ID.fullmatch(run_id):
+        raise ValueError("invalid run ID")
+    found=rows(root,"runs.sqlite3","runs","SELECT id,ticket_id,status,started_at,finished_at FROM runs WHERE id=?",(run_id,))
+    if not found:
+        return None
+    data={"run":found[0],"evidence":{}}
+    for name in ("validation.json","candidate.diff","report.md","events.jsonl","metrics.jsonl"):
+        value=optional_file(root,["runs",run_id,name])
+        if value is not None:
+            data["evidence"][name]=value
+    return data
+
+def pill(value):
+    kind="good" if value in ("ok","done","validated","approved","merged","passed","ci_passed") else "bad" if value in ("failed","rejected","blocked","ci_failed") else "warn"
+    return '<span class="pill '+kind+'">'+e(value)+"</span>"
+
+def link_run(value):
+    return '<a href="/runs/'+e(value)+'">'+e(value[:12])+"</a>" if isinstance(value,str) and ID.fullmatch(value) else e(value)
+
+def table(headers,body):
+    return '<div class="scroll"><table><thead><tr>'+''.join("<th>"+e(h)+"</th>" for h in headers)+"</tr></thead><tbody>"+("".join("<tr>"+"".join("<td>"+cell+"</td>" for cell in row)+"</tr>" for row in body) or '<tr><td colspan="'+str(len(headers))+'">Aucune donnée</td></tr>')+"</tbody></table></div>"
+
+def page(title,body):
+    return ('<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+e(title)+' — DevPilot</title><link rel="stylesheet" href="/style.css"></head><body><main><header><div><h1>DevPilot</h1><small>Console locale · lecture seule</small></div><a href="/">Actualiser / accueil</a></header>'+body+'<footer>Observations locales, potentiellement anciennes. Aucune action distante depuis cette interface.</footer></main></body></html>')
+
+def render(data):
+    s=data["service"]
+    q=data["queue"]
+    runs=data["runs"]
+    pubs=data["publications"]
+    cards=[("Service",pill(s.get("status"))),("Tickets affichés",e(len(q))),("Terminés",e(sum(x["status"]=="done" for x in q))),("Runs affichés",e(len(runs))),("Publications",e(len(pubs)))]
+    body='<nav><a href="#backlog">Backlog</a><a href="#runs">Runs / Review</a><a href="#publications">PR / CI</a></nav><div class="cards">'+''.join('<div class="card"><small>'+e(k)+'</small><div class="number">'+v+'</div></div>' for k,v in cards)+'</div>'
+    body+='<p class="muted">Dernier cycle terminé : '+e(s.get("finished_at"))+' · Exécution : '+e(s.get("execution_enabled"))+' · Écritures distantes : '+e(s.get("remote_writes"))+'</p>'
+    body+='<h2 id="backlog">Backlog</h2>'+table(["Issue","Priorité","Dépendances","État","Run"],[[e(x["number"]),e(x["priority"]),e(x["deps"]),pill(x["status"]),link_run(x["run_id"])] for x in q])
+    body+='<h2 id="runs">Runs et revues</h2>'+table(["Run","Ticket","État","Revue","Début","Fin"],[[link_run(x["id"]),e(x["ticket_id"]),pill(x["status"]),pill(x["review"]),e(x["started_at"]),e(x["finished_at"])] for x in runs])
+    body+='<h2 id="publications">Publications et CI</h2>'+table(["Run","PR","Commit","Publication","CI","Observation"],[[link_run(x["run_id"]),e(x["pr_number"]),e(x["commit_sha"][:12]),pill(x["status"]),pill(x["ci"]),e(x["observed_at"])] for x in pubs])
+    return page("Dashboard",body)
+
+def render_detail(data):
+    r=data["run"]
+    body="<h2>"+e(r["ticket_id"])+"</h2><p>"+e(r["id"])+" · "+pill(r["status"])+"</p>"
+    body+="<p>Début : "+e(r["started_at"])+" · Fin : "+e(r["finished_at"])+"</p>"
+    for name,value in data["evidence"].items():
+        body+="<h3>"+e(name)+"</h3><pre>"+e(value)+"</pre>"
+    return page("Run",body)
+
+def token(root):
+    path=root/"dashboard.token"
+    try:
+        fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+    except FileExistsError:
+        pass
+    else:
+        with os.fdopen(fd,"w") as stream:
+            stream.write(secrets.token_urlsafe(32)+"\n")
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,"r") as stream:
+        s=os.fstat(stream.fileno())
+        if not stat.S_ISREG(s.st_mode) or s.st_uid!=os.getuid() or s.st_mode&0o077:
+            raise ValueError("dashboard token must be private")
+        value=stream.read(129).strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}",value):
+        raise ValueError("invalid dashboard token")
+    return value
+
+class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(5)
+    def log_message(self,*args):
+        pass
+    def send(self,status,body,content_type="text/plain; charset=utf-8",challenge=False):
+        data=body.encode()
+        self.send_response(status)
+        self.send_header("Content-Type",content_type)
+        self.send_header("Content-Length",str(len(data)))
+        self.send_header("Cache-Control","no-store")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("X-Frame-Options","DENY")
+        self.send_header("Referrer-Policy","no-referrer")
+        self.send_header("Content-Security-Policy","default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        if challenge:
+            self.send_header("WWW-Authenticate",'Basic realm="DevPilot", charset="UTF-8"')
+        self.end_headers()
+        if self.command!="HEAD":
+            self.wfile.write(data)
+    def authorized(self):
+        raw=self.headers.get("Authorization","")
+        if not raw.startswith("Basic ") or len(raw)>256:
+            return False
+        try:
+            actual=base64.b64decode(raw[6:],validate=True)
+        except ValueError:
+            return False
+        return hmac.compare_digest(actual,b"devpilot:"+self.server.password.encode())
+    def do_GET(self):
+        # Exact Host and Origin checks prevent DNS rebinding and cross-origin
+        # browser reads. Authentication is also mandatory on every route.
+        if ipaddress.ip_address(self.client_address[0]) not in self.server.network:
+            return self.send(403,"Forbidden client network")
+        hosts=self.headers.get_all("Host")
+        if not hosts or len(hosts)!=1 or hosts[0] not in self.server.allowed_hosts:
+            return self.send(403,"Forbidden host")
+        origin=self.headers.get("Origin")
+        if origin and origin not in {self.server.scheme+"://"+host for host in self.server.allowed_hosts}:
+            return self.send(403,"Forbidden origin")
+        if not self.authorized():
+            return self.send(401,"Authentication required",challenge=True)
+        try:
+            if self.path=="/style.css":
+                return self.send(200,CSS,"text/css; charset=utf-8")
+            if self.path=="/":
+                return self.send(200,render(snapshot(self.server.root)),"text/html; charset=utf-8")
+            match=re.fullmatch(r"/runs/([a-f0-9]{32})",self.path)
+            if match:
+                detail=run_detail(self.server.root,match[1])
+                if detail:
+                    return self.send(200,render_detail(detail),"text/html; charset=utf-8")
+            return self.send(404,"Not found")
+        except (OSError,ValueError,TypeError,KeyError,sqlite3.Error):
+            return self.send(503,"Local snapshot unavailable")
+    def deny(self):
+        return self.send(405,"Read-only dashboard")
+    do_POST=do_PUT=do_DELETE=do_PATCH=do_OPTIONS=do_CONNECT=do_TRACE=do_HEAD=deny
+
+PRIVATE_NETWORKS=tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
+
+def network_config(host,lan_cidr=None,*,allow_insecure_lan=False,tls=False):
+    address=ipaddress.IPv4Address(host)
+    if address==ipaddress.IPv4Address("127.0.0.1"):
+        if lan_cidr or allow_insecure_lan:
+            raise ValueError("LAN options require a private LAN bind address")
+        return ipaddress.ip_network("127.0.0.0/8")
+    if not any(address in n for n in PRIVATE_NETWORKS):
+        raise ValueError("bind address must be loopback or a specific RFC1918 IPv4 address")
+    if not lan_cidr:
+        raise ValueError("private LAN bind requires --lan-cidr")
+    network=ipaddress.IPv4Network(lan_cidr,strict=True)
+    if not any(network.subnet_of(n) for n in PRIVATE_NETWORKS) or address not in network or network.prefixlen<24:
+        raise ValueError("LAN CIDR must contain bind address and be a private /24 or narrower")
+    if not tls and not allow_insecure_lan:
+        raise ValueError("LAN requires TLS or explicit --allow-insecure-lan (plaintext risk)")
+    return network
+
+def server(state,port=8765,*,host="127.0.0.1",lan_cidr=None,allow_insecure_lan=False,tls_cert=None,tls_key=None):
+    if type(port) is not int or not 0<=port<=65535:
+        raise ValueError("invalid dashboard port")
+    if bool(tls_cert)!=bool(tls_key):
+        raise ValueError("both TLS certificate and key required")
+    network=network_config(host,lan_cidr,allow_insecure_lan=allow_insecure_lan,tls=bool(tls_cert))
+    context=None
+    if tls_cert:
+        context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version=ssl.TLSVersion.TLSv1_2
+        context.load_cert_chain(tls_cert,tls_key)
+    root=Path(state).resolve(strict=True)
+    password=token(root)
+    http=HTTPServer((host,port),Handler)
+    try:
+        http.root=root
+        http.password=password
+        http.network=network
+        http.scheme="https" if context else "http"
+        http.allowed_hosts={f"{host}:{http.server_port}"}
+        if host=="127.0.0.1":
+            http.allowed_hosts.add(f"localhost:{http.server_port}")
+        if context:
+            http.socket=context.wrap_socket(http.socket,server_side=True,do_handshake_on_connect=False)
+            # Accepted sockets inherit deferred handshake; handler timeout bounds I/O.
+        return http
+    except BaseException:
+        http.server_close()
+        raise
+
+def serve(state,port=8765,**kwargs):
+    with server(state,port,**kwargs) as http:
+        print("DevPilot dashboard: "+http.scheme+"://"+http.server_address[0]+":"+str(http.server_port),flush=True)
+        if http.scheme=="http" and not http.server_address[0].startswith("127."):
+            print("WARNING: LAN HTTP is unencrypted; use only a trusted private network.",flush=True)
+        print("Username: devpilot; password in dashboard.token",flush=True)
+        try:
+            http.serve_forever()
+        except KeyboardInterrupt:
+            pass
+    return 0

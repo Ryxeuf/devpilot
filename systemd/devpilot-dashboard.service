@@ -1,0 +1,14 @@
+[Unit]
+Description=DevPilot authenticated local dashboard
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Sites/devpilot
+ExecStart=/usr/bin/python3 -m devpilot dashboard --state-dir %h/.local/state/devpilot --port 8765
+Environment=PYTHONUNBUFFERED=1
+UMask=0077
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
