@@ -51,10 +51,29 @@ def main():
     pub.add_argument("--state-dir",required=True,type=Path)
     pub.add_argument("--pr",type=int)
     pub.add_argument("--execute",action="store_true",help="Allow remote draft publication; default is dry run")
+    ci=sub.add_parser("ci",help="Read-only bounded CI monitoring")
+    ci.add_argument("action",choices=("watch","list"))
+    ci.add_argument("run_id",nargs="?")
+    ci.add_argument("--state-dir",required=True,type=Path)
+    ci.add_argument("--polls",type=int,default=1)
+    ci.add_argument("--interval",type=int,default=10)
     lab = sub.add_parser("lab")
     lab.add_argument("name", choices=("ollama", "inference", "streaming", "live", "opencode", "opencode-read", "opencode-edit"))
     lab.add_argument("--state-dir", type=Path, default=Path.home()/".local/state/devpilot/labs")
     args = parser.parse_args()
+    if args.command=="ci":
+        import sqlite3
+        import subprocess
+        from .ci import watch,listing
+        try:
+            if args.action=="watch" and not args.run_id:
+                raise ValueError("run_id required")
+            result=listing(args.state_dir) if args.action=="list" else watch(args.state_dir,args.run_id,polls=args.polls,interval=args.interval)
+            print(json.dumps(result,indent=2))
+            return 0
+        except (OSError,ValueError,RuntimeError,KeyError,TypeError,sqlite3.Error,subprocess.SubprocessError) as exc:
+            print(f"CI monitoring blocked: {exc}",file=sys.stderr)
+            return 1
     if args.command=="publication":
         import sqlite3
         import subprocess
