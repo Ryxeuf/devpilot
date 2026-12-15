@@ -1,0 +1,18 @@
+[Unit]
+Description=DevPilot local supervisor (observe only)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Sites/devpilot
+ExecStart=/usr/bin/python3 -m devpilot service run --state-dir %h/.local/state/devpilot --interval 60
+Environment=PYTHONUNBUFFERED=1
+Environment=PATH=%h/.local/bin:%h/.opencode/bin:/usr/local/bin:/usr/bin
+UMask=0077
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=1800
+KillMode=mixed
+
+[Install]
+WantedBy=default.target
