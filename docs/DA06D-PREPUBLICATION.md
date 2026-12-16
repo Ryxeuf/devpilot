@@ -20,3 +20,7 @@ Ce document prépare le lot suivant ; aucune implémentation ni exécution des n
 ## Candidate implementation
 
 Read-only recovery under publication.lock, persistent evidence before queue transition, separate audit for partial publications. Remote merged partial PR blocks rather than promoting. Tests and CI pending. Direct local prepare/observe CLI locking and full crash qualification remain to verify.
+
+### Qualification complémentaire
+
+Les commandes prepare et observe prennent publication.lock ; publisher utilise les variantes internes sous verrou. Tests ajoutés : contention des entrées directes, arrêt réel d'un processus fork via os._exit après commit des preuves avant UPDATE queue, reprise SQLite, dépôt Git temporaire avec remote bare et vérification réelle du commit. API GitHub simulée. CI à vérifier, aucun déploiement. La contention teste les fonctions appelées par la CLI, pas le parsing CLI.
