@@ -66,4 +66,8 @@ def load(state):
         ):
             raise ValueError("unsafe catalog path")
 
-    return checks
+    from .reception import load as reception_load
+    extra, _ = reception_load(state)
+    if checks.keys() & extra.keys() or len(checks) + len(extra) > 100:
+        raise ValueError("reception catalog collision or limit")
+    return dict(checks, **extra)

@@ -124,3 +124,10 @@ restent à qualifier avant activation.
 429 tests locaux réussis, dont 21 spécifiques à DA-05.
 Qualification réelle Git, SQLite et Bubblewrap.
 Réponses GitHub simulées. Activation permanente et livraisons réelles reportées à DA-06.
+
+
+## DA-05B — Réception versionnée (expérimental)
+
+Opt-in privé archipel-reception.json, désactivé par défaut. Le manifeste docs/devpilot/reception.json sur origin/main ajoute uniquement des contrôles Python ciblés reception-* avec script test_reception_*.py et assertion exacte. Les contrôles locaux ne peuvent être remplacés. Le manifeste et les scripts sont protégés par empreintes. Les dépendances applicatives doivent être projetées par les contrôles globaux ou le contexte du ticket. La confiance dans le manifeste repose sur la branche main protégée et le processus mainteneur; aucune attestation individuelle du commit n'est encore vérifiée. Ne pas activer avant qualification de bout en bout et vérification de la protection distante.
+
+Validation DA-05B : 444 tests réussis, dont 15 spécifiques à la réception versionnée. Qualification locale réelle Git, SQLite et Bubblewrap. GitHub simulé.
