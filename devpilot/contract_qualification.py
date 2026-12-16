@@ -81,7 +81,14 @@ def load_rules(state):
         else:
             raise ValueError("unsupported baseline expectation")
 
-    return data["checks"], sha256(raw)
+    from .reception import load as reception_load
+    _, extra = reception_load(state)
+    if data["checks"].keys() & extra.keys() or len(data["checks"]) + len(extra) > 100:
+        raise ValueError("reception rule collision or limit")
+    if not extra:
+        return data["checks"], sha256(raw)
+    merged = dict(data["checks"], **extra)
+    return merged, sha256(builder.canonical({"local": sha256(raw), "remote": extra}).encode())
 
 
 def verify_rules(policy, ticket, rules, checks):
