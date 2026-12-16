@@ -175,3 +175,21 @@ class QueueTests(unittest.TestCase):
             self.assertEqual(queue.dispatch(self.state)["status"],"validated")
             self.assertEqual(run.call_args.kwargs["expected_policy_sha256"],"approved")
             self.assertEqual(run.call_args.kwargs["budget"].output,4096)
+
+    def test_adaptive_deferral_does_not_reserve(self):
+        self.generic_ticket()
+        issues=[self.issue()]
+        queue.sync(self.state,issues)
+        self.ready()
+        with closing(queue.db_open(self.state)) as db, db:
+            db.execute("UPDATE queue SET policy_path='policy',policy_sha256='approved'")
+        from types import SimpleNamespace
+        with patch("devpilot.queue.fetch_issues",return_value=issues), \
+             patch("devpilot.lifecycle.remote_main",return_value="base"), \
+             patch("devpilot.registry.load",return_value=SimpleNamespace(digest="approved",data={})), \
+             patch("devpilot.admission.reason",return_value="gpu_busy"),patch("devpilot.worker.run_once") as worker:
+            self.assertEqual(queue.dispatch(self.state,adaptive=True)["status"],"deferred")
+            worker.assert_not_called()
+            row=queue.listing(self.state)[0]
+            self.assertEqual(row["status"],"ready")
+            self.assertIsNone(row["reservation"])

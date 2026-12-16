@@ -46,7 +46,7 @@ def active_publications(state,limit=10):
         raise ValueError("publication monitoring limit exceeded; inspect backlog")
     return [dict(row) for row in rows]
 
-def tick(state,*,execute_work=False,stop=None):
+def tick(state,*,execute_work=False,stop=None,adaptive=False):
     """One bounded cycle; never approve, publish, merge or recover automatically."""
     stop=stop or threading.Event()
     result={"started_at":now(),"status":"ok","execution_enabled":execute_work,
@@ -63,7 +63,7 @@ def tick(state,*,execute_work=False,stop=None):
             result["status"]="blocked"
             result["queue"]={"status":"manual_recovery_required"}
         elif execute_work and not stop.is_set() and not snapshot["errors"]:
-            result["queue"]=queue.dispatch(state)
+            result["queue"]=queue.dispatch(state,adaptive=True) if adaptive else queue.dispatch(state)
             if result["queue"]["status"] in ("rejected","reauthorize","failed"):
                 result["status"]="attention"
         elif snapshot["errors"]:
@@ -87,13 +87,19 @@ def tick(state,*,execute_work=False,stop=None):
                     error("ci:"+publication["run_id"],exc)
         except ERRORS as exc:
             error("publications",exc)
+    if adaptive and not stop.is_set():
+        from .planning import refresh
+        try:
+            refresh(state)
+        except ERRORS:
+            result["planning_unavailable"]=True
     result["finished_at"]=now()
     save(state,result)
     return result
 
-def once(state,*,execute_work=False):
+def once(state,*,execute_work=False,adaptive=False):
     with lock(state):
-        return tick(state,execute_work=execute_work)
+        return tick(state,execute_work=execute_work,adaptive=adaptive)
 
 def status(state):
     path=Path(state)/"service-status.json"
@@ -101,7 +107,7 @@ def status(state):
         return {"status":"never_run","remote_writes":False}
     return json.loads(path.read_text())
 
-def serve(state,*,interval=60,execute_work=False):
+def serve(state,*,interval=60,execute_work=False,adaptive=False):
     if type(interval) is not int or not 15<=interval<=3600:
         raise ValueError("interval must be 15..3600 seconds")
     stop=threading.Event()
@@ -113,7 +119,7 @@ def serve(state,*,interval=60,execute_work=False):
             print(json.dumps({"event":"service_started","at":now(),"execution_enabled":execute_work,
                               "remote_writes":False,"state_dir":str(Path(state).resolve())}),flush=True)
             while not stop.is_set():
-                result=tick(state,execute_work=execute_work,stop=stop)
+                result=tick(state,execute_work=execute_work,stop=stop,adaptive=adaptive)
                 print(json.dumps(result),flush=True)
                 # Bounded backoff; no busy loops after remote or local failures.
                 stop.wait(max(interval,120) if result["status"]=="blocked" else interval)
