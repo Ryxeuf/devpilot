@@ -7,7 +7,7 @@ def classify(raw,exit_code,verified):
     for line in raw.splitlines():
         try:
             event=json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if not isinstance(event,dict):
             continue
@@ -29,3 +29,28 @@ def classify(raw,exit_code,verified):
     else:
         category="completed"
     return {"category":category,"exit_code":exit_code,"finish_reason":reason if reason in ("length","stop","tool-calls","error") else None,"verified_edit":bool(verified),"textual_tool_marker":textual_tool}
+
+
+def summarize(raw):
+    """Only numeric aggregates and fixed categories may leave the evidence store."""
+    counts = dict(reads=0, read_bytes=0, edits=0, tool_errors=0)
+    for line in raw.splitlines():
+        try:
+            event = json.loads(line)
+            if event["type"] != "tool_use":
+                continue
+            part = event["part"]
+            state = part["state"]
+            if state["status"] == "error":
+                counts["tool_errors"] += 1
+            elif state["status"] == "completed":
+                if part["tool"] in ("read", "grep", "glob"):
+                    counts["reads"] += 1
+                    output = state.get("output")
+                    if isinstance(output, str):
+                        counts["read_bytes"] += len(output.encode("utf-8", "replace"))
+                elif part["tool"] in ("edit", "write"):
+                    counts["edits"] += 1
+        except (ValueError, KeyError, TypeError, RecursionError):
+            continue
+    return counts

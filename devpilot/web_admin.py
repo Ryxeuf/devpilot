@@ -19,6 +19,14 @@ def action(state,fields,csrf):
     if not hmac.compare_digest(supplied.encode(),csrf.encode()):
         raise PermissionError("invalid CSRF token")
     name=fields.pop("action","")
+    if name in ("recover","restart-failed") and set(fields)=={"number","run","digest","confirm"}:
+        if fields["confirm"]!="yes" or not re.fullmatch("[0-9a-f]{32}",fields["run"]):
+            raise ValueError("confirm exact reservation")
+        number=int(fields["number"])
+        if name=="recover":
+            return queue.recover(state,number,expected_run=fields["run"])
+        from .retry import restart_failed
+        return restart_failed(state,number,fields["run"],fields["digest"])
     if name=="sync" and set(fields)=={"slug"}:
         slug=fields["slug"]
         if slug=="archipel":
@@ -83,3 +91,22 @@ def review_form(root,data,csrf):
     if validation.get("candidate_sha256")!=digest or validation.get("acceptance_verified") is not True:
         return ""
     return "<h2>Décision humaine</h2><p>SHA256 : "+e(digest)+"</p>"+form(csrf,"review",{"run_id":r["id"],"digest":digest},'<label>Décision <select name="decision"><option value="rejected">Rejeter</option><option value="approved">Approuver</option></select></label><p><label>Motif <textarea name="note" required maxlength="2000"></textarea></label></p><label><input type="checkbox" name="confirm" value="yes" required> Je confirme avoir examiné le candidat exact.</label><p><button type="submit">Enregistrer la décision définitive</button></p>')
+
+
+def incidents_panel(root,csrf=None):
+    from .dashboard import rows,e,link_run
+    incidents=rows(root,"queue.sqlite3","queue","""SELECT number,status,reservation,digest
+        FROM queue WHERE status IN ('failed','running') ORDER BY number LIMIT 100""")
+    body="<h2>Incidents et réservations</h2>"
+    for item in incidents:
+        run=item["reservation"]
+        if not run or not re.fullmatch("[a-f0-9]{32}",run):
+            continue
+        running=item["status"]=="running"
+        body+="<p>#"+e(item["number"])+" · "+e(item["status"])+" · "+link_run(run)+"</p>"
+        if csrf:
+            label="Réconcilier la réservation" if running else "Autoriser une nouvelle exécution"
+            body+=form(csrf,"recover" if running else "restart-failed",
+                       dict(number=item["number"],run=run,digest=item["digest"]),
+                       '<label><input type="checkbox" name="confirm" value="yes" required> Je confirme pour ce run</label> <button>'+label+'</button>')
+    return body if incidents else ""

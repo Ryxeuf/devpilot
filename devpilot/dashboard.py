@@ -102,6 +102,24 @@ def run_detail(root,run_id):
         value=optional_file(root,["runs",run_id,name])
         if value is not None:
             data["evidence"][name]=value
+    from .agent_diagnostics import summarize, classify
+    for attempt in range(1,4):
+        parts=["runs",run_id,f"attempt-{attempt:02d}"]
+        raw=optional_file(root,parts+["agent-events.jsonl"])
+        if raw is None:
+            continue
+        summary=summarize(raw)
+        diagnostic=optional_file(root,parts+["agent-diagnostic.json"])
+        category=classify(raw,0,summary["edits"]>0)["category"]
+        if diagnostic:
+            try:
+                stored=json.loads(diagnostic)["category"]
+                if stored in ("generation_limit","textual_tool_call","no_verified_edit","agent_exit_nonzero","completed"):
+                    category=stored
+            except (TypeError,KeyError,ValueError,RecursionError):
+                pass
+        summary.update(category=category,estimated=not diagnostic,truncated=raw.endswith("[truncated]"))
+        data["evidence"][f"Synthèse agent · tentative {attempt}"]=json.dumps(summary,indent=2)
     return data
 
 def pill(value):
@@ -251,9 +269,10 @@ class Handler(BaseHTTPRequestHandler):
                 from .dashboard_layout import screen
                 return self.send(200,screen(snapshot(self.server.root),views[path]),"text/html; charset=utf-8")
             if path=="/administration" and not parsed.query:
-                from .web_admin import projects_panel
+                from .web_admin import projects_panel, incidents_panel
                 mode="Administration activée" if self.server.csrf else "Lecture seule"
                 body="<p>"+e(mode)+"</p>"+projects_panel(self.server.root,self.server.csrf)
+                body+=incidents_panel(self.server.root,self.server.csrf)
                 body+='<p class="muted">Les projets supplémentaires sont en observation uniquement. Autorisation et déclenchement via CLI.</p>'
                 return self.send(200,page("Projets et administration",body,"admin"),"text/html; charset=utf-8")
             project=re.fullmatch(r"/projects/([a-z][a-z0-9-]{0,39})",path)

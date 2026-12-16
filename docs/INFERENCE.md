@@ -46,3 +46,27 @@ lectures ciblées, réparations, troncatures et appels textuels. Relever
 latences, ressources, usage disponible et validité des événements.
 Ne jamais rejouer le texte comme commande. L'effet du template et la qualité
 des éditions restent inconnus.
+
+## Laboratoire réel et incidents du 16 décembre
+
+python3 -m devpilot.qualification avec répertoire privé hors Git et scénario
+simple, multiple, large, feature ou long. Chaque profil dispose de six appels
+et 300 s. Comparaison exacte à une sortie spécifiée sur fichier temporaire,
+sans exécuter le code produit. Essai de protocole et d'édition, sans prétendre
+mesurer le raisonnement libre. Le moniteur de ressources mesure l'hôte entier.
+Les trois sorties ont réussi simple (37,01 / 13,52 / 12,75 s) et multiple
+(18,83 / 17,13 / 14,17 s). Première série sans moniteur intégré. Usage absent.
+Contexte actif 32768, parser et renderer qwen3-coder. Ordre fixe et cache
+empêchent toute conclusion comparative de vitesse ou de causalité.
+
+La fiche du run agrège les lectures, octets retournés et éditions déclarées.
+Lecture limitée à 256 Kio par flux, estimation signalée pour les anciens runs.
+Aucune sortie agent brute ajoutée au dashboard. Le registre historique et
+la dernière observation CI sont distingués. Administration locale avec
+authentification, contrôle d'origine, CSRF et confirmation de la réservation.
+recover réconcilie sans rejouer. queue restart-failed exige --number,
+--previous-run, --digest et --state-dir. Nouvelle réservation possible
+uniquement après contrôle du contrat distant, de main, du run terminal,
+du registre et de l'absence de candidat ou validation ambiguë. La ligne
+précédente est archivée dans queue_retries. retry reste réservé aux rejets.
+Les essais de reprise sont simulés. Aucune relance du ticket 11.

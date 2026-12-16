@@ -66,3 +66,14 @@ class AdminTests(unittest.TestCase):
     def test_readonly_projects_panel(self):
         self.assertIn("archipel",web_admin.projects_panel(self.root))
         self.assertNotIn("<form",web_admin.projects_panel(self.root))
+
+    def test_incident_confirmation(self):
+        fields=dict(action="recover",csrf=self.http.csrf,number="7",run="a"*32,digest="b"*64,confirm="no")
+        with patch("devpilot.queue.recover",return_value={}) as recover:
+            self.assertEqual(self.post(fields),409)
+            recover.assert_not_called()
+            self.assertEqual(self.post(dict(fields,confirm="yes")),200)
+            recover.assert_called_once_with(self.root,7,expected_run="a"*32)
+        with patch("devpilot.retry.restart_failed",return_value={}) as restart:
+            self.assertEqual(self.post(dict(fields,action="restart-failed",confirm="yes")),200)
+            restart.assert_called_once_with(self.root,7,"a"*32,"b"*64)

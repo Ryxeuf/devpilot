@@ -36,7 +36,7 @@ def main():
     review.add_argument("--decision",required=True,choices=("approved","rejected"))
     review.add_argument("--note",required=True)
     queue=sub.add_parser("queue")
-    queue.add_argument("action",choices=("sync","list","authorize","next","drain","recover","retry","history"))
+    queue.add_argument("action",choices=("sync","list","authorize","next","drain","recover","retry","restart-failed","history"))
     queue.add_argument("--state-dir",required=True,type=state_path)
     queue.add_argument("--number",type=int)
     queue.add_argument("--digest")
@@ -176,6 +176,9 @@ def main():
                 if not all((args.number,args.digest,args.repo,args.base)):
                     raise ValueError("authorize requires number, digest, repo and base")
                 result=q.authorize(args.state_dir,args.number,args.digest,args.repo,args.base,args.check_policy)
+            elif args.action=="restart-failed":
+                from .retry import restart_failed
+                result=restart_failed(args.state_dir,args.number,args.previous_run,args.digest)
             elif args.action=="retry":
                 from .retry import retry
                 result=retry(args.state_dir,args.number,args.previous_run,args.digest,args.diagnostic)
