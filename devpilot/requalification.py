@@ -3,7 +3,7 @@ from contextlib import closing
 import fcntl
 import json
 from pathlib import Path
-from . import queue, publication, prepublication, publisher, auto_admission, contracts
+from . import queue, publication, prepublication, publisher, auto_admission, contracts, ci, merger
 
 LIMIT = 2
 
@@ -29,7 +29,7 @@ def advance(state, rows, stop):
             for row in rows:
                 if stop.is_set():
                     return None
-                if row["status"]!="delivery_isolated" or row["error"]!="stale_base before publication":
+                if row["status"]!="delivery_isolated" or not (row["error"]=="stale_base before publication" or (row["error"] or "").startswith("Delivery stale_base; isolated PR #")):
                     continue
                 run=row["run_id"]
                 if not run or row["reservation"]!=run or not row["policy_path"]:
@@ -46,20 +46,40 @@ def advance(state, rows, stop):
                 with closing(publication.ledger(state)) as db,db:
                     prepublication.tables(db)
                     saved=db.execute("SELECT evidence FROM prepublication_isolation WHERE run_id=?",(run,)).fetchone()
-                if not saved:
-                    raise ValueError("missing isolation evidence")
-                e=json.loads(saved[0])
+                    p=db.execute("SELECT * FROM publications WHERE run_id=?",(run,)).fetchone()
+                    if not saved:
+                        ci.tables(db)
+                        obs=db.execute("SELECT * FROM ci_observations WHERE run_id=?",(run,)).fetchone()
+                if saved:
+                    e=json.loads(saved[0])
+                else:
+                    if not p or not obs or obs["status"]!="stale_base" or obs["commit_sha"]!=p["commit_sha"] or obs["pr_number"]!=p["pr_number"]:
+                        raise ValueError("missing isolation evidence")
+                    e=dict(run_id=run,base=p["base_sha"],repo=row["repo"],branch=p["branch"],ref=p["commit_sha"],pr_number=p["pr_number"])
+                def remote_safe():
+                    ref,number=prepublication.snapshot(row["repo"],e["branch"])
+                    if number!=e["pr_number"] or ref not in (None,e["ref"]):
+                        raise ValueError("remote publication changed")
+                    if number is None:
+                        return ref is None and e["ref"] is None
+                    if not p:
+                        raise ValueError("missing publication ledger")
+                    pr=ci.api("pulls/"+str(number))
+                    merger.identity(pr,dict(p))
+                    if pr.get("merged") is not False:
+                        raise ValueError("old PR merged or uncertain")
+                    return pr.get("state")=="closed"
                 if (e["run_id"]!=run or e["base"]!=row["base"] or e["repo"]!=row["repo"]
                     or e["branch"]!="devpilot/"+run):
                     raise ValueError("isolation identity mismatch")
                 # Published branches/PRs require explicit resolution, not automatic retry.
-                if e["ref"] is not None or e["pr_number"] is not None:
+                if not remote_safe():
                     continue
                 base=publisher.remote_main()
                 if base==row["base"]:
                     continue
                 auto_admission.guard(state,row,isolation_base=base)
-                if prepublication.snapshot(row["repo"],e["branch"])!=(None,None) or publisher.remote_main()!=base:
+                if not remote_safe() or publisher.remote_main()!=base:
                     raise ValueError("remote state changed before requalification")
                 if stop.is_set():
                     return None
@@ -69,7 +89,7 @@ def advance(state, rows, stop):
                     current=db.execute("SELECT * FROM queue WHERE number=?",(row["number"],)).fetchone()
                     if not current or dict(current)!=row:
                         raise ValueError("requalification binding changed")
-                    db.execute("INSERT INTO requalifications VALUES(?,?,?,?,?)",(run,row["number"],json.dumps(row),saved[0],base))
+                    db.execute("INSERT INTO requalifications VALUES(?,?,?,?,?)",(run,row["number"],json.dumps(row),json.dumps(e),base))
                     db.execute("""UPDATE queue SET status='pending',base=NULL,repo=NULL,
                         run_id=NULL,reservation=NULL,policy_path=NULL,policy_sha256=NULL,error=NULL
                         WHERE number=?""",(row["number"],))
