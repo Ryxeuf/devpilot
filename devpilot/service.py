@@ -54,12 +54,14 @@ def isolated_observations(state, limit=10):
     isolated={row["run_id"] for row in queue.listing(state) if row["status"]=="delivery_isolated"}
     if not isolated:
         return []
+    from .prepublication import audit
+    results=audit(state,isolated)
+    isolated-={p["run_id"] for p in results}
     with closing(ledger(state)) as db:
         entries=[dict(p) for p in db.execute("SELECT * FROM publications ORDER BY run_id")
                  if p["run_id"] in isolated]
-    if len(entries)!=len(isolated) or len(entries)>limit:
+    if len(entries)!=len(isolated) or len(entries)+len(results)>limit:
         raise ValueError("isolated publication audit requires manual inspection")
-    results=[]
     for p in entries:
         pr=ci.api("pulls/"+str(p["pr_number"]))
         identity(pr,p)
