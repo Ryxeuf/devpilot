@@ -68,3 +68,61 @@ class PrepublicationTests(unittest.TestCase):
         self.remote_main.return_value=self.base
         self.assertIsNone(self.recover())
         self.snapshot.assert_not_called()
+
+    def test_publication_lock_contention(self):
+        import fcntl
+        with (self.state/"publication.lock").open("a") as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with self.assertRaises(BlockingIOError):
+                self.recover()
+        self.snapshot.assert_not_called()
+
+    def remote_pr(self, merged=False, state="open"):
+        return dict(number=6,merged=merged,state=state,
+                    head=dict(sha=self.commit,ref=self.branch,repo=dict(full_name=queue.REPO)),
+                    base=dict(ref="main",repo=dict(full_name=queue.REPO)))
+
+    def test_partial_pr_reconciled(self):
+        self.prepare()
+        self.snapshot.return_value=(self.commit,6)
+        with patch.object(pre.ci,"api",return_value=self.remote_pr()):
+            self.assertEqual(self.recover()["status"],"delivery_isolated")
+            self.assertEqual(service.isolated_observations(self.state)[0]["pr_number"],6)
+        with closing(publication.ledger(self.state)) as db:
+            self.assertEqual(db.execute("SELECT pr_number FROM publications").fetchone()[0],6)
+
+    def test_partial_merged_pr_blocks(self):
+        self.prepare()
+        self.snapshot.return_value=(None,6)
+        with patch.object(pre.ci,"api",return_value=self.remote_pr(True,"closed")):
+            with self.assertRaises(ValueError):
+                self.recover()
+        self.assertEqual(queue.listing(self.state)[0]["status"],"validated")
+
+    def test_partial_closed_pr(self):
+        self.prepare()
+        self.snapshot.return_value=(None,6)
+        with patch.object(pre.ci,"api",return_value=self.remote_pr(False,"closed")):
+            self.assertEqual(self.recover()["status"],"delivery_isolated")
+
+    def test_resume_after_evidence_commit(self):
+        self.prepare()
+        self.snapshot.return_value=(self.commit,6)
+        with patch.object(pre.ci,"api",return_value=self.remote_pr()):
+            self.recover()
+            # Simulate queue transaction rollback after durable evidence commit.
+            with closing(queue.db_open(self.state)) as db,db:
+                db.execute("UPDATE queue SET status='validated',error=NULL WHERE number=1")
+            self.assertEqual(self.recover()["status"],"delivery_isolated")
+
+    def test_divergent_branch(self):
+        self.prepare()
+        self.snapshot.return_value=("e"*40,None)
+        with self.assertRaises(ValueError):
+            self.recover()
+
+    def test_external_pr_after_isolation_blocks(self):
+        self.recover()
+        self.snapshot.return_value=(self.commit,6)
+        with self.assertRaises(ValueError):
+            service.isolated_observations(self.state)
