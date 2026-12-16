@@ -19,7 +19,7 @@ Roadmap
 - [x] DA-01 — Politique permanente de confiance.
 - [x] DA-02 — Génération automatique des contrats individuels.
 - [x] DA-03 — Qualification automatique sur le commit de référence.
-- [ ] DA-04 — Vérification de la provenance des issues.
+- [x] DA-04 — Vérification de la provenance des issues.
 - [ ] DA-05 — Intégration au superviseur.
 - [ ] DA-06 — Qualification de trois livraisons consécutives.
 - [ ] DA-07 — Exécution multiprojet.
@@ -85,3 +85,24 @@ Validation locale CachyOS : 380 tests, dont huit
 scenarios reels Git et Bubblewrap.
 
 Aucune activation du superviseur ni autorisation automatique.
+
+## DA-04 — Provenance GitHub
+
+Verification GraphQL en lecture seule :
+
+- Identite stable du depot et de son auteur.
+- Branche principale et commit distant.
+- Ticket ouvert, non edite et correctement etiquete.
+- Correspondance exacte du payload et de son digest.
+- Verification de la politique permanente.
+- Empreinte du corps complet du ticket.
+- Reverifications avant admission.
+
+La premiere version refuse les tickets edites.
+Une erreur API bloque la verification.
+
+Validation locale : 408 tests.
+Requete GraphQL reelle validee sur Archipel issue 22.
+
+Aucune modification du superviseur.
+Aucune autorisation automatique creee.
