@@ -198,3 +198,8 @@ des conditions de réparation. 298 tests passés, git diff --check propre.
 16 décembre — Réconciliation automatique réelle et lien de reprise vérifiés
 sur #20. 298 tests passés avec les cas de diagnostic local, git diff --check
 propre. La seconde tentative indépendante a été refusée avant validation.
+
+16 décembre — #20 validé avec guidage, en attente de revue. Filtrage des
+événements et lien de réservation. Premier essai du nouveau test placé dans
+la mauvaise classe, déplacé dans DashboardTests. 299 tests réussis après
+correction et git diff --check propre. Voir AUTHORIZED_WORK.md.

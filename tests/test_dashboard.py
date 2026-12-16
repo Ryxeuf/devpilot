@@ -81,6 +81,20 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual((self.root/"dashboard.token").stat().st_mode&0o777,0o600)
         self.assertEqual(dashboard.token(self.root),self.http.password)
 
+    def test_run_detail_hides_restart_guidance_and_transport_payloads(self):
+        folder=self.root/"runs"/self.run
+        (folder/"events.jsonl").write_text('{"at":"2026-12-16T11:00:00+00:00","event":"retry_context","diagnostic":"private-guidance"}\n')
+        (folder/"metrics.jsonl").write_text('{"error":"private-payload"}\n')
+        attempt=folder/"attempt-01"
+        attempt.mkdir()
+        (attempt/"agent-events.jsonl").write_text('{"type":"text","part":{"text":"private-output"}}\n')
+        (attempt/"metrics.jsonl").write_text('{"status":"interrupted","error":"private-transport"}\n')
+        code,body,_=self.request("/runs/"+self.run)
+        self.assertEqual(code,200)
+        self.assertNotIn("private-",body)
+        self.assertIn("retry_context",body)
+        self.assertIn("transport_failures",body)
+
 class LANTests(unittest.TestCase):
     def test_explicit_private_subnet(self):
         self.assertEqual(str(dashboard.network_config("192.168.1.86","192.168.1.0/24",allow_insecure_lan=True)),"192.168.1.0/24")

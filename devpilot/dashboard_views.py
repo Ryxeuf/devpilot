@@ -103,7 +103,7 @@ def budget_panel(evidence):
         data=json.loads(evidence.get("validation.json","{}"))
         budget=data.get("shared_budget")
         if not isinstance(budget,dict):
-            return '<p class="muted">Budget partagé non enregistré pour ce run. Voir les métriques brutes.</p>'
+            return '<p class="muted">Budget partagé non enregistré pour ce run. Voir la synthèse par tentative.</p>'
         values=[budget[k] for k in ("calls","max_calls","reserved","token_budget")]
         if any(type(x) is not int or x<0 for x in values):
             raise ValueError("invalid budget")
