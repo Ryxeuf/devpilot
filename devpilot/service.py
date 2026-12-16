@@ -50,7 +50,7 @@ def tick(state,*,execute_work=False,stop=None):
     """One bounded cycle; never approve, publish, merge or recover automatically."""
     stop=stop or threading.Event()
     result={"started_at":now(),"status":"ok","execution_enabled":execute_work,
-            "remote_writes":False,"queue":None,"ci":[],"errors":[]}
+            "state_dir":str(Path(state).resolve()),"remote_writes":False,"queue":None,"ci":[],"errors":[]}
     def error(stage,exc):
         result["errors"].append({"stage":stage,"type":type(exc).__name__,"message":str(exc)[:500]})
         result["status"]="blocked"
@@ -64,7 +64,7 @@ def tick(state,*,execute_work=False,stop=None):
             result["queue"]={"status":"manual_recovery_required"}
         elif execute_work and not stop.is_set() and not snapshot["errors"]:
             result["queue"]=queue.dispatch(state)
-            if result["queue"]["status"] in ("rejected","reauthorize"):
+            if result["queue"]["status"] in ("rejected","reauthorize","failed"):
                 result["status"]="attention"
         elif snapshot["errors"]:
             result["status"]="attention"
@@ -111,7 +111,7 @@ def serve(state,*,interval=60,execute_work=False):
     try:
         with lock(state):
             print(json.dumps({"event":"service_started","at":now(),"execution_enabled":execute_work,
-                              "remote_writes":False}),flush=True)
+                              "remote_writes":False,"state_dir":str(Path(state).resolve())}),flush=True)
             while not stop.is_set():
                 result=tick(state,execute_work=execute_work,stop=stop)
                 print(json.dumps(result),flush=True)

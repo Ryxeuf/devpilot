@@ -19,3 +19,19 @@
 - https://github.com/Ryxeuf/archipel/issues/14
 - https://github.com/Ryxeuf/archipel/issues/15
 - https://github.com/Ryxeuf/archipel/issues/16
+
+16/12/2026 — PERF-01 Archipel prep #18 merged 40451993c0de0fde125d9d42871b535c6f30f673. Maintainer baseline logs: Perf disabled PASS; enabled assertion Missing opt-in performance API (expected); crew, atlas, course, M2 historical suite PASS; motion stalls 0, maxStep 0.4500000000000455. No actual browser measurement. Policy generator pins this exact base, editable play.html and PROJECT_STATUS.md only, five independent checks, at most two attempts, repair restricted to recognized assertion category (Python wrapper around Node may classify failure as unknown; do not assume repair). Label ready after policy preparation, explicit local authorization still required. Browser smoke test of candidate mandatory before approval. No code change in DevPilot engine. No automatic remote writes.
+
+16/12/2026 — PERF-01 incident run ebcd4e519ff44d03b1c0538f1b2fa15c: terminal failed, 139.51 s, 4 completed calls, 4096 reserved; OpenCode read 50 KB first 708 lines of play.html and historical documentation, emitted textual tool-call markup and length termination without verified edit. Exact underlying generation cap not established. Resilience increment: CLI rejects empty and checkout-contained state paths before side effects; service reports resolved state directory; dispatcher links exact terminal failed runs while retaining manual recovery for ambiguous reservations; bounded diagnostic classification and targeted read/edit guidance. No automatic retry, no change to default inference budget, no new authority. Existing incident still requires explicit queue recover. Tests authored, not run here. Next: host-selected per-call cap and transport lab, split PERF-01 with smaller oracles; preserve original failed evidence. Web recovery and automatic retry deferred.
+
+### Contrôle du 16 décembre 2026
+Lecture seule des deux registres locaux. Le ticket 11 est déjà failed avec le run
+ebcd4e519ff44d03b1c0538f1b2fa15c terminé en échec. Aucun recover rejoué,
+aucune relance. Les deux unités utilisateur sont actives, superviseur en observation.
+La récupération passée ne démontre pas la réconciliation automatique.
+Tests temporaires avec worker simulé et SQLite réel, 282 tests réussis au total,
+git diff --check propre. Pas de nouveau run réel. En plus de la réservation,
+du contenu du ticket, du dépôt et de la base, la réconciliation exige ticket_id
+et finished_at. Sept divergences testées restent running. drain conserve le
+résultat failed et s'arrête. Ajout du contrôle PR en lecture seule sans secrets
+ni identifiants Git persistants, car aucun workflow ne couvrait cette branche.

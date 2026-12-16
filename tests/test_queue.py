@@ -7,6 +7,42 @@ from unittest.mock import patch
 from devpilot import queue
 
 class QueueTests(unittest.TestCase):
+    def simulate_failure(self, **changes):
+        import sqlite3
+        issues=[self.issue()]
+        queue.sync(self.state,issues)
+        self.ready()
+
+        def fail(*args, reserved_run_id, **kwargs):
+            fields=dict(id=reserved_run_id, ticket_id=self.ticket["id"],
+                        ticket_json=json.dumps(self.ticket), repo="repo",
+                        base_sha="base", status="failed", finished_at="now")
+            fields.update(changes)
+            with closing(sqlite3.connect(self.state/"runs.sqlite3")) as db, db:
+                db.execute("CREATE TABLE runs(id,ticket_id,ticket_json,repo,base_sha,status,finished_at)")
+                db.execute("INSERT INTO runs VALUES(?,?,?,?,?,?,?)",tuple(fields.values()))
+            raise ValueError("agent failed")
+
+        with patch("devpilot.queue.fetch_issues",return_value=issues), patch("devpilot.worker.run_once",side_effect=fail):
+            return queue.drain(self.state)
+
+    def test_terminal_failure_stops_drain_with_evidence(self):
+        result=self.simulate_failure()
+        self.assertEqual(result["status"],"failed")
+        row=queue.listing(self.state)[0]
+        self.assertEqual(row["status"],"failed")
+        self.assertEqual(row["run_id"],result["results"][0]["run_id"])
+        self.assertEqual(row["error"],"agent failed")
+
+    def test_ambiguous_failure_requires_recovery(self):
+        for key,value in dict(id="other",ticket_id="other",ticket_json="{}",repo="other",
+                              base_sha="other",status="validated",finished_at=None).items():
+            with self.subTest(key=key):
+                self.state=Path(self.tmp.name)/key
+                with self.assertRaisesRegex(ValueError,"agent failed"):
+                    self.simulate_failure(**{key:value})
+                self.assertEqual(queue.listing(self.state)[0]["status"],"running")
+
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
