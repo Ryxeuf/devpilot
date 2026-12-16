@@ -88,7 +88,8 @@ def snapshot(root):
         pub["observed_at"]=observed.get(pub["run_id"],{}).get("observed_at")
     # Only expose selected supervisor fields, not arbitrary local paths/errors.
     service={k:service.get(k) for k in ("status","started_at","finished_at","execution_enabled","remote_writes")}
-    return {"service":service,"queue":backlog,"runs":runs,"publications":publications}
+    planning=json.loads(optional_file(root,["planning.json"]) or "[]")
+    return {"planning":planning,"service":service,"queue":backlog,"runs":runs,"publications":publications}
 
 def run_detail(root,run_id):
     root=Path(root).resolve()
@@ -140,7 +141,12 @@ def render(data,extra="",filters=None):
     # Legacy helper retained for project backlog and any existing direct callers.
     from .dashboard_views import board
     filters=filters or {"q":"","status":"","priority":""}
-    return page("Backlog",extra+board(data["queue"],filters),"backlog")
+    planning=data.get("planning",[])
+    panel=""
+    if planning:
+        panel="<h2>Cadrage · hors file</h2>"+table(["Ticket","Sujet"],[
+            [e(i["number"]),e(i["title"])] for i in planning])
+    return page("Backlog",extra+board(data["queue"],filters)+panel,"backlog")
 
 def render_detail(data,extra=""):
     r=data["run"]

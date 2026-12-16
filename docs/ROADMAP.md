@@ -178,3 +178,8 @@ profils avant tout changement des défauts ou reprise de PERF-01.
 16 décembre — Laboratoire Bubblewrap et incidents supervisés, 290 tests passés,
 git diff --check propre. Six premiers essais réussis. Comparaison étendue
 en cours. Suite prévue pour la régulation des ressources et le travail autorisé.
+
+16 décembre — [Travail autorisé et régulation](AUTHORIZED_WORK.md).
+293 tests locaux passés, git diff --check propre. Report sans réservation
+et séparation des sujets de cadrage testés. Qualification du service sur #20
+à suivre. Les autres projets restent en observation.

@@ -135,10 +135,11 @@ def authorize(state,number,digest,repo,base,policy_path=None):
             raise ValueError("pending issue or digest mismatch")
     return {"number":number,"status":"ready","base":base,"policy_sha256":policy_digest}
 
-def _dispatch(state):
+def _dispatch(state, *, adaptive=False):
     from .worker import run_once
     from .budget import Budget
-    sync(state,fetch_issues())
+    if sync(state,fetch_issues())["errors"]:
+        raise ValueError("invalid dispatch snapshot")
     with closing(db_open(state)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM queue WHERE status='running'").fetchone():
@@ -173,6 +174,13 @@ def _dispatch(state):
             except (OSError,ValueError) as exc:
                 db.execute("UPDATE queue SET status='pending',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL,error=? WHERE number=?",(str(exc)[:2000],row["number"]))
                 return {"status":"reauthorize","number":row["number"],"reason":str(exc)}
+        if adaptive:
+            from .admission import reason
+            if ticket.get("profile")!="local-registry":
+                return {"status":"deferred","reason":"local_registry_required"}
+            delay=reason(state,budget)
+            if delay:
+                return {"number":row["number"],"status":"deferred","reason":delay}
         reservation=uuid.uuid4().hex
         from .retry import reserve_feedback
         retry_context=reserve_feedback(db,row,reservation)
@@ -230,9 +238,9 @@ def queue_lock(state):
     return lock()
 
 
-def dispatch(state):
+def dispatch(state,*,adaptive=False):
     with queue_lock(state):
-        return _dispatch(state)
+        return _dispatch(state,adaptive=adaptive)
 
 
 def drain(state,limit=5):
