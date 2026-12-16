@@ -20,7 +20,7 @@ Roadmap
 - [x] DA-02 — Génération automatique des contrats individuels.
 - [x] DA-03 — Qualification automatique sur le commit de référence.
 - [x] DA-04 — Vérification de la provenance des issues.
-- [ ] DA-05 — Intégration au superviseur.
+- [x] DA-05 — Intégration au superviseur.
 - [ ] DA-06 — Qualification de trois livraisons consécutives.
 - [ ] DA-07 — Exécution multiprojet.
 - [ ] DA-08 — Publication multiprojet.
@@ -118,3 +118,9 @@ contrats automatiques existants ; retirer --auto-admit bloque les nouvelles admi
 Une qualification refusée reste pending. La première version ne saute pas un ticket
 bloqué de priorité supérieure. Les tests de bout en bout et la reprise après interruption
 restent à qualifier avant activation.
+
+### Validation DA-05
+
+429 tests locaux réussis, dont 21 spécifiques à DA-05.
+Qualification réelle Git, SQLite et Bubblewrap.
+Réponses GitHub simulées. Activation permanente et livraisons réelles reportées à DA-06.
