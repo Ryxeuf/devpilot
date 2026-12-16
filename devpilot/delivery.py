@@ -3,7 +3,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 import re
-from . import ci, merger, publication, publisher, registry, review
+from . import ci, merger, publication, publisher, registry, review, queue
 
 
 def approve(state, run_id):
@@ -35,6 +35,41 @@ def approve(state, run_id):
     review.decide(state,run_id,digest,"approved","Automated local policy verification "+policy.digest)
 
 
+def isolate_failed(state, row, observation):
+    """Persist only a verified, definitive CI failure; never retry or write remotely."""
+    checks=observation.get("checks", [])
+    if (observation.get("status")!="failed" or not checks
+            or not any(c.get("category")=="failed" and c.get("conclusion")=="failure" for c in checks)
+            or any(c.get("category") not in ("passed","failed") for c in checks)):
+        return False
+    run=row["run_id"]
+    with queue.queue_lock(state), closing(publication.ledger(state)) as pub:
+        p=pub.execute("SELECT * FROM publications WHERE run_id=?", (run,)).fetchone()
+        saved=pub.execute("SELECT * FROM ci_observations WHERE run_id=?", (run,)).fetchone()
+        if (not p or not saved or observation.get("run_id")!=run
+                or observation.get("pr_number")!=p["pr_number"]
+                or observation.get("commit")!=p["commit_sha"]
+                or p["branch"]!="devpilot/"+run or p["base_sha"]!=row["base"]
+                or saved["status"]!="failed" or saved["pr_number"]!=p["pr_number"]
+                or saved["commit_sha"]!=p["commit_sha"]
+                or json.loads(saved["snapshot"])!=observation):
+            raise ValueError("CI isolation identity mismatch")
+        with closing(queue.db_open(state)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            current=db.execute("SELECT * FROM queue WHERE number=?", (row["number"],)).fetchone()
+            if (not current or any(current[k]!=row[k] for k in
+                    ("digest","base","repo","run_id","reservation","policy_path","policy_sha256"))
+                    or current["reservation"]!=run):
+                raise ValueError("CI isolation reservation mismatch")
+            if current["status"]=="delivery_isolated":
+                return True
+            if current["status"]!="validated":
+                raise ValueError("CI isolation requires validated queue entry")
+            db.execute("UPDATE queue SET status='delivery_isolated',error=? WHERE number=?",
+                       ("Required CI failed; isolated PR #"+str(p["pr_number"]),row["number"]))
+    return True
+
+
 def advance(state, row, stop):
     run_id=row["run_id"]
     if row["status"]!="validated" or not run_id or row["reservation"]!=run_id:
@@ -50,4 +85,6 @@ def advance(state, row, stop):
     observation=ci.inspect(state,run_id)
     if observation["status"] in ("passed","merged") and not stop.is_set():
         return merger.merge(state,run_id,execute=True)
+    if not stop.is_set() and isolate_failed(state,row,observation):
+        return {"status":"delivery_isolated","run_id":run_id,"remote_writes":False}
     return {"status":observation["status"],"run_id":run_id,"remote_writes":False}
