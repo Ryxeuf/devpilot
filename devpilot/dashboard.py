@@ -74,7 +74,7 @@ def snapshot(root):
     root=Path(root).resolve()
     service=optional_file(root,["service-status.json"])
     service=json.loads(service) if service else {"status":"never_run"}
-    backlog=rows(root,"queue.sqlite3","queue","SELECT number,priority,deps,status,run_id,base,payload FROM queue ORDER BY priority DESC,number LIMIT ?",(LIMIT,))
+    backlog=rows(root,"queue.sqlite3","queue","SELECT number,priority,deps,status,COALESCE(run_id,CASE WHEN status='running' THEN reservation END) AS run_id,base,payload FROM queue ORDER BY priority DESC,number LIMIT ?",(LIMIT,))
     runs=rows(root,"runs.sqlite3","runs","SELECT id,ticket_id,status,started_at,finished_at FROM runs ORDER BY started_at DESC LIMIT ?",(LIMIT,))
     reviews=rows(root,"runs.sqlite3","reviews","SELECT run_id,decision FROM reviews LIMIT ?",(LIMIT,))
     decisions={row["run_id"]:row["decision"] for row in reviews}
@@ -99,7 +99,11 @@ def run_detail(root,run_id):
     if not found:
         return None
     data={"run":found[0],"evidence":{}}
-    for name in ("validation.json","candidate.diff","report.md","events.jsonl","metrics.jsonl"):
+    from .live_view import tail
+    events=tail(root,run_id)
+    if events:
+        data["evidence"]["Chronologie"]=json.dumps(events,indent=2)
+    for name in ("validation.json","candidate.diff","report.md"):
         value=optional_file(root,["runs",run_id,name])
         if value is not None:
             data["evidence"][name]=value

@@ -72,3 +72,24 @@ queue_retries puis transmise comme contexte de tâche au prochain essai.
 Ne jamais y mettre de secret ou copier de texte distant. Aucune saisie
 libre ajoutée au formulaire web. Ni correction silencieuse des fichiers
 produits ni exécution de texte. Toutes les contraintes sont conservées.
+
+## Candidat #20 et confidentialité du tableau de bord
+
+16 décembre. Reprise explicitement guidée depuis cc6537ce101042e1a6bd3a0fce589300.
+Run 9e8cebaa73d24034859b3719e393210a validé en 59,43 s, une tentative,
+sept appels, 7 168 tokens réservés, usage réel absent. Le collecteur et
+les quatre régressions ont réussi. L'assemblage isolé avec la préparation
+du rendu et 600 valeurs répétées a réussi après correction de la structure
+du dossier de test. L'activation du rendu manque encore comme prévu.
+Le candidat contient trois lignes vides avec espaces en fin de ligne.
+git apply --check standard passe, --whitespace=error les refuse. Ne pas
+modifier le diff attesté. En attente de revue de l'empreinte
+55d5254ae3b981dfa8182c7f70e5c23586e544d2f890f973bfbed61c507ae7a9.
+Les deux incidents restent intacts. Le guidage local a été nécessaire,
+la réussite sans intervention sur plusieurs tickets reste à démontrer.
+
+Le tableau de bord associe un ticket running à sa réservation même avant
+réconciliation. Le détail affiche une chronologie filtrée et les agrégats
+de transport. Les fichiers bruts events.jsonl et metrics.jsonl restent
+sur disque. Les diagnostics locaux de reprise peuvent contenir des
+informations privées et ne doivent pas apparaître dans les fiches du LAN.
