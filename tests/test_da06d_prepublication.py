@@ -28,6 +28,7 @@ class PrepublicationTests(unittest.TestCase):
         path=self.state/"runs"/self.run
         path.mkdir(parents=True)
         (path/"validation.json").write_text(json.dumps(dict(diff_check=True,candidate_sha256="digest")))
+        self.real_verify_commit=pre.publisher.verify_commit
         stack=ExitStack()
         self.addCleanup(stack.close)
         for name,value in (("publisher.remote_main","d"*40),("publication.checked_evidence",({},Path("repo"),b"patch",[])),("publisher.verify_ticket",self.binding),("registry.load",SimpleNamespace(digest="approved")),("publisher.verify_commit",None),("snapshot",(None,None))):
@@ -126,3 +127,77 @@ class PrepublicationTests(unittest.TestCase):
         self.snapshot.return_value=(self.commit,6)
         with self.assertRaises(ValueError):
             service.isolated_observations(self.state)
+
+    def test_direct_prepare_observe_blocked_by_recovery_lock(self):
+        import fcntl
+        with (self.state/"publication.lock").open("a") as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with self.assertRaises(BlockingIOError):
+                publication.prepare(self.state,self.run)
+            with self.assertRaises(BlockingIOError):
+                publication.observe(self.state,self.run,6)
+
+    def test_process_exit_after_evidence_commit(self):
+        import os
+        import multiprocessing
+        self.prepare()
+        self.snapshot.return_value=(self.commit,6)
+        original=queue.db_open
+        def child():
+            def traced(state):
+                db=original(state)
+                def trace(sql):
+                    if sql.startswith("UPDATE queue SET status='delivery_isolated'"):
+                        os._exit(73)
+                db.set_trace_callback(trace)
+                return db
+            with patch.object(queue,"db_open",side_effect=traced), patch.object(pre.ci,"api",return_value=self.remote_pr()):
+                self.recover()
+        proc=multiprocessing.get_context("fork").Process(target=child)
+        proc.start()
+        proc.join(15)
+        if proc.is_alive():
+            proc.kill()
+            proc.join()
+            self.fail("crash fixture timed out")
+        self.assertEqual(proc.exitcode,73)
+        self.assertEqual(queue.listing(self.state)[0]["status"],"validated")
+        with closing(publication.ledger(self.state)) as db:
+            self.assertEqual(db.execute("SELECT pr_number FROM publications").fetchone()[0],6)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM prepublication_isolation").fetchone()[0],1)
+        with patch.object(pre.ci,"api",return_value=self.remote_pr()):
+            self.assertEqual(self.recover()["status"],"delivery_isolated")
+
+    def test_real_git_partial_push(self):
+        import subprocess
+        repo=self.state/"repo"
+        remote=self.state/"remote.git"
+        subprocess.run(["git","init","-q","--bare",str(remote)],check=True)
+        subprocess.run(["git","init","-q",str(repo)],check=True)
+        def git(*args):
+            return publication.git(repo,*args)
+        git("config","user.name","Fixture")
+        git("config","user.email","fixture@example.invalid")
+        git("remote","add","origin",str(remote))
+        (repo/"sample.py").write_text("a = 1\n")
+        git("add",".")
+        git("commit","-qm","base")
+        self.base=git("rev-parse","HEAD")
+        (repo/"sample.py").write_text("a = 2\n")
+        diff=subprocess.check_output(["git","-C",str(repo),"diff"])
+        git("commit","-qam","candidate")
+        self.commit=git("rev-parse","HEAD")
+        git("push","origin",self.commit+":refs/heads/"+self.branch)
+        with closing(queue.db_open(self.state)) as db,db:
+            db.execute("UPDATE queue SET base=?,repo=?",(self.base,str(repo)))
+        with closing(publication.ledger(self.state)) as db,db:
+            db.execute("UPDATE runs SET base_sha=?",(self.base,))
+        self.binding=queue.listing(self.state)[0]
+        self.verify_ticket.return_value=self.binding
+        self.checked_evidence.return_value=({},repo,diff,["sample.py"])
+        self.prepare()
+        # Real Git ref lookup and tree verification; only GitHub PR API is simulated.
+        self.snapshot.side_effect=lambda r,b:(pre.publisher.remote_branch(r,b),None)
+        self.verify_commit.side_effect=self.real_verify_commit
+        self.assertEqual(self.recover()["status"],"delivery_isolated")
+        self.assertEqual(git("ls-remote","--heads","origin","refs/heads/"+self.branch).split()[0],self.commit)

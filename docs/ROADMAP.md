@@ -267,3 +267,7 @@ Candidat : isolation persistante sur observation CI vérifiée `stale_base` ou `
 ## DA06D-PREPUBLICATION
 
 Candidate implementation and SQLite fixtures; CI pending. Remaining qualification: real Git fixtures, crash boundaries, concurrent CLI prepare/observe and full partial PR tests. See specification.
+
+### Qualification complémentaire
+
+Les commandes prepare et observe prennent publication.lock ; publisher utilise les variantes internes sous verrou. Tests ajoutés : contention des entrées directes, arrêt réel d'un processus fork via os._exit après commit des preuves avant UPDATE queue, reprise SQLite, dépôt Git temporaire avec remote bare et vérification réelle du commit. API GitHub simulée. CI à vérifier, aucun déploiement. La contention teste les fonctions appelées par la CLI, pas le parsing CLI.
