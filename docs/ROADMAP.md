@@ -191,3 +191,6 @@ saturation volontaire du poste. Voir AUTHORIZED_WORK.md.
 
 16 décembre — Contexte ciblé et synthèse des incidents par tentative.
 296 tests réussis, git diff --check propre. Gain réel en appels à mesurer.
+
+16 décembre — Indice fixe en cas de double déclaration, sans élargissement
+des conditions de réparation. 298 tests passés, git diff --check propre.

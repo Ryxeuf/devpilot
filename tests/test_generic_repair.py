@@ -56,3 +56,28 @@ class GenericRepairTests(unittest.TestCase):
         self.assertEqual(classify(outcome,log,"test_app.py",False),"unknown")
         self.assertEqual(classify(dict(outcome,timed_out=True),log,"test_app.py",True),"timeout")
         self.assertEqual(classify(dict(outcome,exit_code=2),log,"test_app.py",True),"unknown")
+
+    def test_syntax_hint_never_replays_source(self):
+        from devpilot.repair_diagnostics import feedback,syntax_hint,DUPLICATE
+        log=self.root/"log"
+        log.write_text("SyntaxError: Identifier 'private' has already been declared\n")
+        self.assertEqual(syntax_hint(log),DUPLICATE)
+        self.assertNotIn("private",syntax_hint(log))
+        log.write_text("SyntaxError: arbitrary content\n")
+        self.assertIsNone(syntax_hint(log))
+        item=dict(id="approved",passed=False,hint="duplicate_declaration")
+        self.assertIn(DUPLICATE,feedback([item])[0])
+        self.assertNotIn("secret",feedback([dict(item,hint="secret")])[0])
+
+    def test_legacy_hint_requires_approved_check(self):
+        from devpilot.repair_diagnostics import duplicate_evidence
+        ticket=dict(targeted_checks=["approved"],global_checks=[])
+        item=dict(id="approved",category="assertion",passed=False)
+        log=self.root/"check-approved.log"
+        log.write_text("SyntaxError: Identifier 'private' has already been declared\n")
+        validation=dict(check_results=[item])
+        self.assertTrue(duplicate_evidence(self.root,validation,ticket))
+        item["category"]="unknown"
+        self.assertFalse(duplicate_evidence(self.root,validation,ticket))
+        item.update(category="assertion",id="other",hint="duplicate_declaration")
+        self.assertFalse(duplicate_evidence(self.root,validation,ticket))

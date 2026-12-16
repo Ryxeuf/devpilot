@@ -137,11 +137,22 @@ def restart_failed(state, number, previous_run, digest):
             if (not evidence.is_dir() or evidence.is_symlink() or (evidence/"validation.json").exists()
                     or (evidence/"candidate.diff").exists()):
                 raise ValueError("missing or ambiguous evidence")
+            feedback="Fresh attempt after terminal failure. Use the original contract."
+            from .repair_diagnostics import DUPLICATE, duplicate_evidence
+            for index in range(1,4):
+                result=evidence/f"attempt-{index:02d}"/"validation.json"
+                if result.parent.is_symlink() or not result.is_file() or result.is_symlink() or result.stat().st_size>256000:
+                    continue
+                validation=json.loads(result.read_text())
+                if (validation.get("status")=="rejected" and validation.get("policy_sha256")==row["policy_sha256"]
+                        and duplicate_evidence(result.parent,validation,ticket)):
+                    feedback+=" "+DUPLICATE
+                    break
             if db.execute("SELECT 1 FROM queue_retries WHERE number=? AND next_run IS NULL",(number,)).fetchone():
                 raise ValueError("pending authorization")
             db.execute("INSERT INTO queue_retries VALUES(?,?,?,?,?,?,?,?,NULL)",
                        (previous_run,number,digest,base,row["policy_sha256"],json.dumps(dict(row)),
-                        "Fresh attempt after terminal failure. Use the original contract.",
+                        feedback,
                         datetime.now(timezone.utc).isoformat()))
             db.execute("UPDATE queue SET status='ready',run_id=NULL,reservation=NULL,error=NULL WHERE number=?",(number,))
     return {"number":number,"status":"ready","previous_run":previous_run}

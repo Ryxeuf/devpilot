@@ -83,3 +83,21 @@ et les traversées ne sont pas proposés. La sélection des outils reste identiq
 Le dashboard agrège par tentative les appels réservés, les interruptions
 ou rejets de transport et le verdict de validation. Les données de transport
 manquantes peuvent sous-estimer les compteurs. Aucun log agent ajouté.
+
+## Réparation du collecteur
+
+16 décembre 2026. Run #20 54ad8ef2e0bf43ccb5e39a624c42dd17.
+La première tentative a produit un conflit de déclaration JavaScript.
+Les quatre régressions ont réussi et seul collector a échoué. Le lanceur
+Python approuvé a produit une assertion classée comme réparable, déclenchant
+une seconde tentative sur la base originale avec cinq appels restants.
+Le message générique ne conservait pas la nature de cette erreur.
+
+Dorénavant, une expression bornée aux 16 premiers Kio du rapport peut
+classer ce conflit. Seule une recommandation locale fixe de séparer les
+noms des fonctions et du stockage est envoyée au modèle. Aucune reprise
+du nom, du texte ou du code issu du journal. Un faux positif ne peut
+ni autoriser une réparation ni changer les tests. La même indication
+est disponible sur redémarrage explicite pour les assertions de contrôles
+demandés, sur tentative rejetée de même empreinte. Détection confirmée
+sur le journal historique de #20. L'efficacité de la correction reste à mesurer.
