@@ -7,3 +7,7 @@ Important: an externally merged PR normally closes its issue, and provenance als
 Prepublication also currently calls the full guard, which pins remote main; real automatic stale candidates may be blocked rather than isolated. Need separate read-only provenance comparison allowing only base change, preserving all other checks. No authorization to publish on stale base.
 
 Required tests: edited body (including reverted edit), revoked label, changed author, modified artifacts, revoked trust at dispatch/push/create/ready/merge; interrupted trusted merge versus external merge. Network mocked; no production writes. This lot is an audit and candidate, not qualified.
+
+## Candidate implementation
+
+Persistent exact merge intent before gh merge; shared publication lock for reconciliation; historical base comparison restricted to read-only isolation. Unit fixtures added. CI pending. Intent proves authorization to attempt merge, not actor identity; legacy merges without intent require manual reconciliation. Full integration and existing fixture compatibility must be checked before merge.
