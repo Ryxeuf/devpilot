@@ -30,3 +30,26 @@ module inactif et sa trace de conception. Empreinte de la politique installée
 Sur projection isolée de cette base, échec attendu du test collector
 (implémentation absente) et succès crew-orders, atlas-requests,
 m2-course-guard, m2-regressions. Aucune conclusion sur le jeu en navigateur.
+
+## Ajustement après essais sur le poste, 16 décembre
+
+Complément installé après vérification de la file sans travail actif ou prêt.
+Premier cycle effectif OK, cinq tickets importés, état idle, écritures distantes
+désactivées. Cadrage distinct vérifié dans le cache.
+
+Le scénario large (6 000 lignes avant la fonction) a échoué à 1 024 après
+141,65 s, sortie agent non nulle malgré une édition. Succès à 2 048 en
+78,28 s et 4 096 en 79,18 s. Six appels par essai, aucune consommation
+réelle rapportée. Soit 8 succès sur 9 essais terminés avec les deux premiers
+scénarios. Arrêt manuel de la série feature au quatrième appel du premier
+profil car le swap a atteint 20,4 Gio et la pression mémoire Linux full avg10
+9,98 %. Après déchargement du modèle, environ 11 Gio de swap. Aucune
+conclusion sur la fonctionnalité ou l'édition longue. Aucune hausse des défauts.
+
+Ces observations remplacent le seuil de swap initial. Admission suspendue
+dès 55 % de swap ou 2 % de pression full avg10. Dans le worker et le
+laboratoire, contrôle toutes les deux secondes pendant OpenCode. Arrêt du
+groupe isolé à 60 % de swap, 5 % de pression ou moins de 4 Gio disponibles.
+La mesure PSI est facultative si le noyau ne l'expose pas. L'arrêt ne décharge
+pas un modèle partagé, et un appel amont déjà parti peut se terminer.
+Ce dispositif ne garantit pas une limite de mémoire physique à Ollama.
