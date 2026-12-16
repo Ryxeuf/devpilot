@@ -6,6 +6,7 @@ from unittest.mock import patch
 from types import SimpleNamespace
 from devpilot import merger
 from devpilot.publication import ledger
+from devpilot import merge_intent
 
 class MergerTests(unittest.TestCase):
     def setUp(self):
@@ -65,6 +66,9 @@ class MergerTests(unittest.TestCase):
         def command(argv,**kw):
             if argv[2]=="ready":
                 self.pr["draft"]=False
+            elif argv[2]=="merge":
+                with closing(ledger(self.state)) as db:
+                    merge_intent.require(self.state,dict(db.execute("SELECT * FROM publications").fetchone()))
         self.command.side_effect=command
         result=merger.merge(self.state,self.run,execute=True)
         self.assertEqual(result["status"],"merged")
@@ -86,6 +90,11 @@ class MergerTests(unittest.TestCase):
     def test_existing_merge_reconciles(self):
         self.pr.update(merged=True,state="closed")
         self.assertEqual(merger.merge(self.state,self.run)["status"],"already_merged")
+        with self.assertRaisesRegex(ValueError,"lacks trusted merge intent"):
+            merger.merge(self.state,self.run,execute=True)
+        self.reconcile.assert_not_called()
+        with closing(ledger(self.state)) as db:
+            merge_intent.record(self.state,dict(db.execute("SELECT * FROM publications").fetchone()))
         self.assertEqual(merger.merge(self.state,self.run,execute=True)["status"],"already_merged")
         self.command.assert_not_called()
         self.reconcile.assert_called_once()
