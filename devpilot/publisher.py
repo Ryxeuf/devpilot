@@ -8,7 +8,7 @@ import re
 import subprocess
 import tempfile
 
-from .publication import approved, prepare, ledger, git, observe
+from .publication import approved, _prepare_locked as prepare, ledger, git, _observe_locked as observe
 from .lifecycle import protection, remote_main
 from .queue import REPO, db_open, fetch_issues, parse_issue
 
