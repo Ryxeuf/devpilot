@@ -7,6 +7,17 @@ from devpilot.registry import load
 from devpilot.candidate import manifest
 
 class RegistryTests(unittest.TestCase):
+    def test_inference_digest_and_limits(self):
+        old=self.load().digest
+        profile=dict(calls=8,tokens=32768,seconds=900,output=4096,context=32768)
+        self.p["inference"]=profile
+        self.assertNotEqual(old,self.load().digest)
+        for override in (dict(output=True),dict(output=8192),dict(context=65536),
+                         dict(tokens=65536),dict(calls=9),dict(seconds=1201),dict(model="other")):
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                self.p["inference"]=dict(profile,**override)
+                self.load()
+
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

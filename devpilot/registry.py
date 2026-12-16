@@ -38,8 +38,11 @@ def load(path, repo, base, ticket):
     if len(raw) > MAX_POLICY:
         raise ValueError("policy too large")
     p = json.loads(raw, object_pairs_hook=unique_object)
-    if not isinstance(p, dict) or set(p) not in ({"version","repo","base","files","editable","checks","required"},{"version","repo","base","files","editable","checks","required","repair"}) or type(p["version"]) is not int or p["version"] != 1:
+    if not isinstance(p, dict) or (set(p)-{"inference"}) not in ({"version","repo","base","files","editable","checks","required"},{"version","repo","base","files","editable","checks","required","repair"}) or type(p["version"]) is not int or p["version"] != 1:
         raise ValueError("invalid policy schema")
+    if "inference" in p:
+        from .budget import Budget
+        Budget.from_policy(p["inference"])
     if p["repo"] != str(repo) or p["base"] != base or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base):
         raise ValueError("policy repository/base mismatch")
     if ticket.get("profile") != "local-registry":

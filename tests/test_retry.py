@@ -40,7 +40,7 @@ class RetryTests(unittest.TestCase):
             "candidate_sha256":hashlib.sha256(b"old patch").hexdigest(),
             "check_results":[{"id":"verify","passed":False},{"id":"regression","passed":True}]}))
         for name,value in [("devpilot.queue.fetch_issues",[self.issue]),("devpilot.lifecycle.remote_main",self.base),
-                           ("devpilot.registry.load",SimpleNamespace(digest=self.policy))]:
+                           ("devpilot.registry.load",SimpleNamespace(digest=self.policy,data={}))]:
             mock=patch(name,return_value=value)
             self.addCleanup(mock.stop)
             mock.start()

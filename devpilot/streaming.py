@@ -133,6 +133,8 @@ class Session:
         self.deadline = time.monotonic() + seconds
 
     def reserve(self, tokens):
+        if type(tokens) is not int or tokens <= 0:
+            raise ValueError("invalid token reservation")
         remaining = self.deadline - time.monotonic()
         if remaining <= 0 or self.calls >= self.max_calls or self.reserved + tokens > self.token_budget:
             return None

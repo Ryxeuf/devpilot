@@ -155,6 +155,7 @@ def _dispatch(state):
                 return {"status":"reauthorize","number":row["number"]}
         ticket=json.loads(row["payload"])["ticket"]
         options={}
+        budget=Budget(16,16384,900)
         if ticket.get("profile")=="local-registry":
             from .registry import load
             from .lifecycle import remote_main
@@ -166,6 +167,8 @@ def _dispatch(state):
                 policy=load(row["policy_path"],row["repo"],row["base"],ticket)
                 if policy.digest!=row["policy_sha256"]:
                     raise ValueError("policy digest changed")
+                if "inference" in policy.data:
+                    budget=Budget.from_policy(policy.data["inference"])
                 options={"policy_path":row["policy_path"],"expected_policy_sha256":row["policy_sha256"]}
             except (OSError,ValueError) as exc:
                 db.execute("UPDATE queue SET status='pending',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL,error=? WHERE number=?",(str(exc)[:2000],row["number"]))
@@ -179,7 +182,7 @@ def _dispatch(state):
     try:
         result=run_once(json.loads(row["payload"])["ticket"],row["repo"],row["base"],state,
                         "opencode",allow_experimental=True,validate_checks=True,
-                        budget=Budget(16,16384,900),approved_base=row["base"],reserved_run_id=reservation,**options)
+                        budget=budget,approved_base=row["base"],reserved_run_id=reservation,**options)
         status=result["status"]
         if result.get("run_id")!=reservation:
             raise ValueError("worker reservation mismatch")

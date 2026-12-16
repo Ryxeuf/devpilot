@@ -131,7 +131,7 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
     with tempfile.TemporaryDirectory(prefix="devpilot-worker-") as tmp:
         root=Path(tmp)
         cfg=root/"config.json"
-        cfg.write_text(json.dumps(config("edit")))
+        cfg.write_text(json.dumps(config("edit",budget)))
         relaydir=root/"relay"
         relaydir.mkdir(mode=0o700)
         server=GatewayServer(relaydir/"relay.sock",live_enabled=True,metrics_path=evidence/"metrics.jsonl",

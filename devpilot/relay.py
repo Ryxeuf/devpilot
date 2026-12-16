@@ -84,7 +84,7 @@ class Gateway(BaseHTTPRequestHandler):
                 raise ValueError("incomplete body")
             if self.server.tool_policy:
                 from .tool_compat import normalize_tools
-                obj=normalize_tools(raw,self.server.tool_policy)
+                obj=normalize_tools(raw,self.server.tool_policy,self.server.budget)
             elif self.server.opencode_enabled:
                 from .opencode_compat import normalize
                 obj = normalize(raw)
@@ -182,6 +182,7 @@ class GatewayServer(socketserver.UnixStreamServer):
     def __init__(self, path, upstream_port=11434, *, inference_enabled=False, streaming_enabled=False, live_enabled=False, metrics_path=None, opencode_enabled=False, tool_policy=None, budget=None, session=None):
         if tool_policy and not (opencode_enabled and live_enabled):
             raise ValueError('tool policy requires live OpenCode')
+        self.budget=budget
         self.tool_policy=tool_policy
         if opencode_enabled and not live_enabled:
             raise ValueError("OpenCode probe requires live mode")

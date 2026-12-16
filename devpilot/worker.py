@@ -56,6 +56,13 @@ def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experime
         policy = load(policy_path, repo, base, ticket)
         if expected_policy_sha256 is not None and policy.digest!=expected_policy_sha256:
             raise ValueError('approved policy digest changed')
+        if "inference" in policy.data:
+            from .budget import Budget
+            approved = Budget.from_policy(policy.data["inference"])
+            if budget is not None and (budget.calls, budget.tokens, budget.seconds) != (
+                    approved.calls, approved.tokens, approved.seconds):
+                raise ValueError("session limits differ from local policy")
+            budget = approved
     elif policy_path is not None:
         raise ValueError('policy requires local-registry profile')
     if validate_checks and policy is None:
@@ -114,6 +121,9 @@ def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experime
 
             try:
                 event('started', ticket_id=ticket['id'], base_sha=base, agent=agent)
+                if agent == "opencode" and budget is not None:
+                    from dataclasses import asdict
+                    event("inference_budget", **asdict(budget))
                 git(repo, 'worktree', 'add', '--detach', '--', str(worktree), base)
                 event('worktree_created', path=str(worktree))
                 if git(worktree, 'rev-parse', 'HEAD') != base:

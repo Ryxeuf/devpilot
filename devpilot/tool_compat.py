@@ -25,7 +25,9 @@ def arguments(value):
     return obj
 
 
-def normalize_tools(raw, allowed):
+def normalize_tools(raw, allowed, budget=None):
+    from .budget import Budget
+    budget = budget or Budget()
     if len(raw)>MAX_REQUEST:
         raise ValueError("body too large")
     obj=json.loads(raw,object_pairs_hook=unique_object)
@@ -88,7 +90,7 @@ def normalize_tools(raw, allowed):
             clean.append({"role":role,"content":text_content(m.get("content"))})
     if pending:
         raise ValueError("missing tool results")
-    result={"model":MODEL,"stream":True,"max_tokens":1024,"messages":clean}
+    result={"model":MODEL,"stream":True,"max_tokens":budget.output,"messages":clean}
     if approved:
         result["tools"]=list(approved.values())
     if len(json.dumps(result,ensure_ascii=True).encode())>MAX_REQUEST:
