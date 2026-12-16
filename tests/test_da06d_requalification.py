@@ -66,8 +66,32 @@ class RequalificationTests(unittest.TestCase):
 
     def test_published_candidate_not_requeued(self):
         self.seed("e"*32,ref="f"*40,number=7)
-        self.assertIsNone(self.advance())
+        with self.assertRaises(ValueError):
+            self.advance()
         self.guard.assert_not_called()
+
+    def test_closed_remote_pr_requalification(self):
+        self.seed("e"*32,ref="f"*40,number=7)
+        with closing(publication.ledger(self.state)) as db,db:
+            db.execute("INSERT INTO publications VALUES(?,?,?,?,7,'closed',NULL)",("e"*32,"devpilot/"+"e"*32,"f"*40,self.base))
+        self.snapshot.return_value=("f"*40,7)
+        pr=dict(number=7,head=dict(sha="f"*40,ref="devpilot/"+"e"*32,repo=dict(full_name=queue.REPO)),base=dict(ref="main",repo=dict(full_name=queue.REPO)),merged=False,state="open")
+        with patch.object(rq.ci,"api",return_value=pr):
+            self.assertIsNone(self.advance())
+            pr["state"]="closed"
+            self.assertEqual(self.advance()["status"],"requalification_pending")
+        self.assertEqual(rq.archived(self.state),{"e"*32})
+
+    def test_transaction_rollback(self):
+        with closing(queue.db_open(self.state)) as db,db:
+            db.execute("CREATE TRIGGER interrupt_requeue BEFORE UPDATE ON queue BEGIN SELECT RAISE(ABORT,'interrupted'); END")
+        import sqlite3
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.advance()
+        self.assertEqual(rq.archived(self.state),set())
+        with closing(queue.db_open(self.state)) as db,db:
+            db.execute("DROP TRIGGER interrupt_requeue")
+        self.assertEqual(self.advance()["status"],"requalification_pending")
 
     def test_stop_and_ci_failure(self):
         self.stop.set()
