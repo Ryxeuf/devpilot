@@ -23,3 +23,19 @@ class LabTests(unittest.TestCase):
                     (workspace/"sample.py").write_text(fixture(task)[1])
                 agent.side_effect=correct
                 self.assertTrue(trial(Path(tmp),task,1024)["passed"])
+
+    def test_projected_references(self):
+        from devpilot.candidate import reference_paths
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for name in ("app.js","test.js"):
+                (root/name).touch()
+            (root/"link.js").symlink_to(root/"test.js")
+            ticket=dict(allowed_paths=["app.js"],context_paths=[
+                "app.js","missing.js","../outside","test.js","link.js"])
+            self.assertEqual(reference_paths(ticket,root),["test.js"])
+
+    def test_transport_redaction(self):
+        from devpilot.agent_diagnostics import transport_summary
+        raw='{"status":"interrupted","reserved":1024,"error":"private"}\n{"status":"rejected"}\nnull'
+        self.assertEqual(transport_summary(raw),dict(calls=1,reserved=1024,transport_failures=2))

@@ -54,3 +54,21 @@ def summarize(raw):
         except (ValueError, KeyError, TypeError, RecursionError):
             continue
     return counts
+
+
+def transport_summary(raw):
+    count=reserved=failures=0
+    for line in raw.splitlines():
+        try:
+            item=json.loads(line)
+        except (ValueError,RecursionError):
+            continue
+        if not isinstance(item,dict):
+            continue
+        if item.get("status") in ("interrupted","rejected"):
+            failures+=1
+        tokens=item.get("reserved")
+        if type(tokens) is int and 0<tokens<=4096:
+            count+=1
+            reserved+=tokens
+    return dict(calls=count,reserved=reserved,transport_failures=failures)

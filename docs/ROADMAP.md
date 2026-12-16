@@ -188,3 +188,6 @@ et séparation des sujets de cadrage testés. Qualification du service sur #20
 interruption contrôlée du worker. 294 tests réussis, git diff --check propre.
 Le déclenchement du garde-fou est testé par simulation. Pas de test de
 saturation volontaire du poste. Voir AUTHORIZED_WORK.md.
+
+16 décembre — Contexte ciblé et synthèse des incidents par tentative.
+296 tests réussis, git diff --check propre. Gain réel en appels à mesurer.

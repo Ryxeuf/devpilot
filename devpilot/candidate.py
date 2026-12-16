@@ -120,6 +120,23 @@ def candidate_diff(worktree,workspace,changed):
     return "".join(result)
 
 
+def reference_paths(ticket,workspace):
+    """Suggest only projected read-only references, within a bounded prompt."""
+    paths=[]
+    size=0
+    for name in ticket.get("context_paths",[]):
+        if not path_valid(name) or name in ticket["allowed_paths"]:
+            continue
+        path=workspace/name
+        if not path.resolve().is_relative_to(workspace.resolve()) or not path.is_file() or path.is_symlink():
+            continue
+        size+=len(name)+4
+        if size>4096:
+            break
+        paths.append(name)
+    return paths
+
+
 def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
     executable=shutil.which("opencode")
     if not executable:
@@ -140,6 +157,9 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
         thread.start()
         prompt="Modify only these existing files: "+json.dumps(ticket["allowed_paths"])+". Do not execute commands. Task: "+ticket["objective"]+"\nAcceptance criteria: "+json.dumps(ticket["acceptance_criteria"],ensure_ascii=True)
         prompt += "\nUse targeted grep and short reads around relevant symbols; avoid reading entire large files or historical documentation. Make small edits using actual tool calls, not textual tool-call markup. Append a concise trace if requested. Do not execute shell commands."
+        references=reference_paths(ticket,workspace)
+        if references:
+            prompt += "\nRead-only references relative to /workspace. Use these exact paths if needed: "+json.dumps(references)
         if feedback:
             prompt += '\nPrevious attempt feedback (check identifiers or human-reviewed diagnostic): '+json.dumps(list(feedback))+'. Start from the original base and correct the task. Do not change tests.'
         # Limit regular output files in the sandbox process, not in the host worker.
