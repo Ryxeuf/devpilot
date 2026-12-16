@@ -127,7 +127,7 @@ def run_detail(root,run_id):
         if diagnostic:
             try:
                 stored=json.loads(diagnostic)["category"]
-                if stored in ("resource_pressure","generation_limit","textual_tool_call","no_verified_edit","agent_exit_nonzero","completed"):
+                if stored in ("budget_exhausted","resource_pressure","generation_limit","textual_tool_call","no_verified_edit","agent_exit_nonzero","completed"):
                     category=stored
             except (TypeError,KeyError,ValueError,RecursionError):
                 pass

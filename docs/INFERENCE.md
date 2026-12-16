@@ -101,3 +101,16 @@ ni autoriser une réparation ni changer les tests. La même indication
 est disponible sur redémarrage explicite pour les assertions de contrôles
 demandés, sur tentative rejetée de même empreinte. Détection confirmée
 sur le journal historique de #20. L'efficacité de la correction reste à mesurer.
+
+## Refus définitif de quota
+
+Après une vraie tentative de réparation sur #20 et un essai feature à 2 048,
+OpenCode a attendu longtemps après les derniers appels réservés. La cause
+exacte de ce délai historique reste inconnue. Le relais signale désormais
+au worker un refus de réservation définitif. Un appel refusé conserve sa
+réponse HTTP 429 et ne part jamais vers Ollama. Le worker classe
+budget_exhausted au prochain contrôle, sans attendre une éventuelle stratégie
+de nouvelle tentative du client. L'ultime appel encore autorisé conserve
+le droit de terminer. Le budget partagé, les validations et la conservation
+des preuves restent identiques. Une absence de code retour propre ne permet
+jamais d'accepter un candidat sur la seule présence d'une modification.
