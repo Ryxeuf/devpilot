@@ -279,3 +279,5 @@ Persistent exact merge intent before gh merge; shared publication lock for recon
 - DA06D.5: bounded prepublication requalification candidate; see DA06D-REQUALIFICATION.md. Published stale candidates and end-to-end qualification remain open.
 
 - DA06D.5b candidate: digest pin, guarded retirement, archived audit and recovery tests; CI and final qualification pending.
+
+- DA06D.5b: PR65 merged e211cca, CI49 486/486 zero skips. DA06D.6 initiated; acceptance matrix in DA06D6-FINAL-QUALIFICATION.md, local evidence outstanding.
