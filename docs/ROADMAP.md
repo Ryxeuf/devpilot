@@ -215,3 +215,8 @@ propre. Prochaine décision humaine sur le candidat #20 avant publication.
 PR Archipel #25 et #26 en attente pour préserver la base. Le lancement
 séquentiel est actif, le passage entre bases et la publication sans intervention
 ne sont pas qualifiés. Les autres projets restent en observation.
+
+16 décembre — Livraison Archipel automatique sur autorisation locale et CI
+protégée. 304 tests locaux réussis et git diff --check propre. Tests sur bases
+temporaires et GitHub simulé pour les transitions, le refus sur preuve invalide,
+l'arrêt et la priorité de livraison. Qualification sur un nouveau ticket à suivre.

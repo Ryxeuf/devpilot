@@ -87,7 +87,7 @@ def snapshot(root):
         pub["ci"]=observed.get(pub["run_id"],{}).get("status")
         pub["observed_at"]=observed.get(pub["run_id"],{}).get("observed_at")
     # Only expose selected supervisor fields, not arbitrary local paths/errors.
-    service={k:service.get(k) for k in ("status","started_at","finished_at","execution_enabled","remote_writes")}
+    service={k:service.get(k) for k in ("status","started_at","finished_at","execution_enabled","automatic_delivery","remote_writes")}
     planning=json.loads(optional_file(root,["planning.json"]) or "[]")
     return {"planning":planning,"service":service,"queue":backlog,"runs":runs,"publications":publications}
 

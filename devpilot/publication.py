@@ -26,11 +26,14 @@ def approved(state,run_id):
             WHERE r.id=?""",(run_id,)).fetchone()
     if not row or row["status"]!="validated" or row["decision"]!="approved" or row["base_sha"]!=row["approved_base"]:
         raise ValueError("approved validated run required")
+    return checked_evidence(state,run_id,row,row["approved_digest"])
+
+def checked_evidence(state,run_id,row,expected_digest):
     root=Path(state)/"runs"/run_id
     patch=(root/"candidate.diff").read_bytes()
     data=json.loads((root/"validation.json").read_text())
     digest=hashlib.sha256(patch).hexdigest()
-    if not 0<len(patch)<=MAX_DIFF or digest!=row["approved_digest"] or digest!=data.get("candidate_sha256") or data.get("acceptance_verified") is not True:
+    if not 0<len(patch)<=MAX_DIFF or digest!=expected_digest or digest!=data.get("candidate_sha256") or data.get("acceptance_verified") is not True:
         raise ValueError("approval evidence mismatch")
     ticket=validate(json.loads(row["ticket_json"]))
     if ticket.get("profile")=="local-registry":

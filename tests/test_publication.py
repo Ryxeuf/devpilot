@@ -79,7 +79,7 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(classify({"state":"OPEN","statusCheckRollup":[{"status":"IN_PROGRESS"}]}),"ci_pending")
         self.assertEqual(classify({"state":"MERGED"}),"merged")
 
-    def generic_binding(self):
+    def generic_binding(self,approve=True):
         from devpilot.queue import db_open
         with closing(sqlite3.connect(self.state/"runs.sqlite3")) as db, db:
             ticket=json.loads(db.execute("SELECT ticket_json FROM runs").fetchone()[0])
@@ -95,7 +95,7 @@ class PublicationTests(unittest.TestCase):
         data.update(validation_profile="local-registry",policy_sha256="b"*64,checks_executed=True,
                     check_results=[{"id":"fixture","passed":True},{"id":"verify","passed":True}])
         path.write_text(json.dumps(data))
-        self.approve()
+        if approve: self.approve()
 
     def test_generic_publication_bound(self):
         self.generic_binding()
@@ -134,3 +134,58 @@ class PublicationTests(unittest.TestCase):
             db.execute("UPDATE queue SET digest=?",("0"*64,))
         with self.assertRaisesRegex(ValueError,"ticket digest mismatch"):
             prepare(self.state,self.id)
+
+    def test_automatic_decision_and_tamper(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from devpilot import delivery,queue,review
+        self.generic_binding(approve=False)
+        with closing(sqlite3.connect(self.state/"runs.sqlite3")) as db,db:
+            db.execute("ALTER TABLE runs ADD COLUMN finished_at TEXT DEFAULT 'now'")
+        path=self.run/"validation.json"
+        data=json.loads(path.read_text())
+        data["diff_check"]=True
+        binding=queue.listing(self.state)[0]
+        with patch("devpilot.publisher.verify_ticket",return_value=binding), \
+             patch("devpilot.registry.load",return_value=SimpleNamespace(digest="b"*64)), \
+             patch("devpilot.publisher.remote_main",return_value=self.base), \
+             patch("devpilot.ci.required_checks"):
+            data["check_results"][0]["passed"]=False
+            path.write_text(json.dumps(data))
+            with self.assertRaises(ValueError):
+                delivery.approve(self.state,self.id)
+            with closing(review.connect(self.state)) as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM reviews").fetchone()[0],0)
+            data["check_results"][0]["passed"]=True
+            path.write_text(json.dumps(data))
+            delivery.approve(self.state,self.id)
+            delivery.approve(self.state,self.id)
+            with closing(review.connect(self.state)) as db:
+                decision=db.execute("SELECT * FROM reviews").fetchone()
+                self.assertTrue(decision["note"].startswith("Automated"))
+                self.assertEqual(decision["candidate_sha256"],self.digest)
+
+    def test_automatic_transitions(self):
+        from unittest.mock import patch
+        from threading import Event
+        from devpilot import delivery,publication,queue
+        self.generic_binding()
+        row=queue.listing(self.state)[0]
+        stop=Event()
+        with patch("devpilot.delivery.approve"),patch("devpilot.publisher.publish",return_value={"pr_number":3}) as publish, \
+             patch("devpilot.ci.inspect") as inspect,patch("devpilot.merger.merge") as merge:
+            self.assertEqual(delivery.advance(self.state,row,stop)["status"],"published")
+            publish.assert_called_once_with(self.state,self.id,execute=True)
+            prepare(self.state,self.id)
+            with closing(publication.ledger(self.state)) as db,db:
+                db.execute("UPDATE publications SET pr_number=3")
+            for status in ("blocked","failed","pending","closed","stale_base"):
+                inspect.return_value={"status":status}
+                self.assertEqual(delivery.advance(self.state,row,stop)["status"],status)
+            merge.assert_not_called()
+            inspect.return_value={"status":"passed"}
+            delivery.advance(self.state,row,stop)
+            stop.set()
+            delivery.advance(self.state,row,stop)
+            merge.assert_called_once_with(self.state,self.id,execute=True)
+            self.assertEqual(publish.call_count,1)

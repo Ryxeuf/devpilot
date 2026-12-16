@@ -1,4 +1,4 @@
-"""Persistent local supervisor: explicit opt-in for authorized work, no remote writes."""
+"""Persistent local supervisor: explicit opt-in for authorized work and delivery."""
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import fcntl
@@ -46,10 +46,12 @@ def active_publications(state,limit=10):
         raise ValueError("publication monitoring limit exceeded; inspect backlog")
     return [dict(row) for row in rows]
 
-def tick(state,*,execute_work=False,stop=None,adaptive=False):
-    """One bounded cycle; never approve, publish, merge or recover automatically."""
+def tick(state,*,execute_work=False,stop=None,adaptive=False,auto_deliver=False):
+    """Delivery takes precedence over starting a new job on a moving base."""
+    if auto_deliver and not (execute_work and adaptive):
+        raise ValueError("automatic delivery requires adaptive authorized execution")
     stop=stop or threading.Event()
-    result={"started_at":now(),"status":"ok","execution_enabled":execute_work,
+    result={"automatic_delivery":auto_deliver,"started_at":now(),"status":"ok","execution_enabled":execute_work,
             "state_dir":str(Path(state).resolve()),"remote_writes":False,"queue":None,"ci":[],"errors":[]}
     def error(stage,exc):
         result["errors"].append({"stage":stage,"type":type(exc).__name__,"message":str(exc)[:500]})
@@ -59,9 +61,19 @@ def tick(state,*,execute_work=False,stop=None,adaptive=False):
         snapshot=queue.sync(state,queue.fetch_issues())
         result["sync"]=snapshot
         rows=queue.listing(state)
+        waiting=[row for row in rows if row["status"]=="validated"]
         if any(row["status"]=="running" for row in rows):
             result["status"]="blocked"
             result["queue"]={"status":"manual_recovery_required"}
+        elif auto_deliver and waiting and not snapshot["errors"] and not stop.is_set():
+            from .delivery import advance
+            result["queue"]={"status":"delivery","number":waiting[0]["number"]}
+            result["remote_writes"]=None
+            delivery=advance(state,waiting[0],stop)
+            result["delivery"]=delivery
+            result["remote_writes"]=delivery["remote_writes"]
+            if delivery["status"] not in ("published","passed","pending","merged","already_merged"):
+                result["status"]="attention"
         elif execute_work and not stop.is_set() and not snapshot["errors"]:
             result["queue"]=queue.dispatch(state,adaptive=True) if adaptive else queue.dispatch(state)
             if result["queue"]["status"] in ("rejected","reauthorize","failed"):
@@ -97,9 +109,9 @@ def tick(state,*,execute_work=False,stop=None,adaptive=False):
     save(state,result)
     return result
 
-def once(state,*,execute_work=False,adaptive=False):
+def once(state,*,execute_work=False,adaptive=False,auto_deliver=False):
     with lock(state):
-        return tick(state,execute_work=execute_work,adaptive=adaptive)
+        return tick(state,execute_work=execute_work,adaptive=adaptive,auto_deliver=auto_deliver)
 
 def status(state):
     path=Path(state)/"service-status.json"
@@ -107,7 +119,9 @@ def status(state):
         return {"status":"never_run","remote_writes":False}
     return json.loads(path.read_text())
 
-def serve(state,*,interval=60,execute_work=False,adaptive=False):
+def serve(state,*,interval=60,execute_work=False,adaptive=False,auto_deliver=False):
+    if auto_deliver and not (execute_work and adaptive):
+        raise ValueError("automatic delivery requires adaptive authorized execution")
     if type(interval) is not int or not 15<=interval<=3600:
         raise ValueError("interval must be 15..3600 seconds")
     stop=threading.Event()
@@ -119,7 +133,7 @@ def serve(state,*,interval=60,execute_work=False,adaptive=False):
             print(json.dumps({"event":"service_started","at":now(),"execution_enabled":execute_work,
                               "remote_writes":False,"state_dir":str(Path(state).resolve())}),flush=True)
             while not stop.is_set():
-                result=tick(state,execute_work=execute_work,stop=stop,adaptive=adaptive)
+                result=tick(state,execute_work=execute_work,stop=stop,adaptive=adaptive,auto_deliver=auto_deliver)
                 print(json.dumps(result),flush=True)
                 # Bounded backoff; no busy loops after remote or local failures.
                 stop.wait(max(interval,120) if result["status"]=="blocked" else interval)

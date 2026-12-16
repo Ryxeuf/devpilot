@@ -1,4 +1,4 @@
-"""Explicit, human-approved draft publication. Never merge or update main."""
+"""Explicit, policy-checked draft publication. Never merge or update main."""
 from contextlib import closing
 import fcntl
 import json
@@ -142,7 +142,7 @@ def publish(state,run_id,*,execute=False):
             if pr is None:
                 subprocess.run(["gh","pr","create","--repo",REPO,"--base","main",
                     "--head",branch,"--draft","--title","DevPilot: "+row["ticket_id"],
-                    "--body","Human-approved local run: "+run_id+"\nRefs #"+str(binding["number"])],
+                    "--body","Validated local run: "+run_id+"\nRefs #"+str(binding["number"])],
                     check=True,timeout=60,capture_output=True)
                 pr=find_pr(branch,commit)
                 if pr is None or pr["isDraft"] is not True:
