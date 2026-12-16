@@ -275,3 +275,5 @@ Les commandes prepare et observe prennent publication.lock ; publisher utilise l
 ## Candidate implementation
 
 Persistent exact merge intent before gh merge; shared publication lock for reconciliation; historical base comparison restricted to read-only isolation. Unit fixtures added. CI pending. Intent proves authorization to attempt merge, not actor identity; legacy merges without intent require manual reconciliation. Full integration and existing fixture compatibility must be checked before merge.
+
+- DA06D.5: bounded prepublication requalification candidate; see DA06D-REQUALIFICATION.md. Published stale candidates and end-to-end qualification remain open.
