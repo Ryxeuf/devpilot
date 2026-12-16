@@ -11,3 +11,5 @@ Required tests: edited body (including reverted edit), revoked label, changed au
 ## Candidate implementation
 
 Persistent exact merge intent before gh merge; shared publication lock for reconciliation; historical base comparison restricted to read-only isolation. Unit fixtures added. CI pending. Intent proves authorization to attempt merge, not actor identity; legacy merges without intent require manual reconciliation. Full integration and existing fixture compatibility must be checked before merge.
+
+CI #36: two legacy reconciliation fixtures lacked intent. Corrected fixtures and negative tests; CI #37 success on 0372435. Added real trust/provenance fixtures and DA05 qualified historical contract integration with Git/Bubblewrap. Latest CI required; Bubblewrap tests may be skipped depending on runner. No production deployment.
