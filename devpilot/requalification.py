@@ -2,6 +2,8 @@
 from contextlib import closing
 import fcntl
 import json
+import re
+import subprocess
 from pathlib import Path
 from . import queue, publication, prepublication, publisher, auto_admission, contracts, ci, merger
 
@@ -56,7 +58,7 @@ def advance(state, rows, stop):
                     if not p or not obs or obs["status"]!="stale_base" or obs["commit_sha"]!=p["commit_sha"] or obs["pr_number"]!=p["pr_number"]:
                         raise ValueError("missing isolation evidence")
                     e=dict(run_id=run,base=p["base_sha"],repo=row["repo"],branch=p["branch"],ref=p["commit_sha"],pr_number=p["pr_number"])
-                def remote_safe():
+                def remote_safe(*, close=False):
                     ref,number=prepublication.snapshot(row["repo"],e["branch"])
                     if number!=e["pr_number"] or ref not in (None,e["ref"]):
                         raise ValueError("remote publication changed")
@@ -68,17 +70,37 @@ def advance(state, rows, stop):
                     merger.identity(pr,dict(p))
                     if pr.get("merged") is not False:
                         raise ValueError("old PR merged or uncertain")
-                    return pr.get("state")=="closed"
+                    if pr.get("state")=="closed":
+                        return True
+                    if pr.get("state")!="open":
+                        raise ValueError("unknown PR state")
+                    if not close or stop.is_set():
+                        return False
+                    with closing(publication.ledger(state)) as db,db:
+                        db.execute("CREATE TABLE IF NOT EXISTS retirement_intents (run_id TEXT PRIMARY KEY, evidence TEXT NOT NULL)")
+                        intent=json.dumps(dict(run_id=run,number=number,commit=p["commit_sha"],base=row["base"]),sort_keys=True)
+                        db.execute("INSERT OR IGNORE INTO retirement_intents VALUES(?,?)",(run,intent))
+                        if db.execute("SELECT evidence FROM retirement_intents WHERE run_id=?",(run,)).fetchone()[0]!=intent:
+                            raise ValueError("retirement intent mismatch")
+                    if stop.is_set():
+                        return False
+                    subprocess.run(["gh","pr","close",str(number),"--repo",queue.REPO],check=True,timeout=60,capture_output=True)
+                    return remote_safe()
+
                 if (e["run_id"]!=run or e["base"]!=row["base"] or e["repo"]!=row["repo"]
                     or e["branch"]!="devpilot/"+run):
                     raise ValueError("isolation identity mismatch")
                 # Published branches/PRs require explicit resolution, not automatic retry.
-                if not remote_safe():
-                    continue
                 base=publisher.remote_main()
+                if not re.fullmatch(r"[a-f0-9]{40}",base):
+                    raise ValueError("invalid remote base")
                 if base==row["base"]:
                     continue
                 auto_admission.guard(state,row,isolation_base=base)
+                if publisher.remote_main()!=base:
+                    raise ValueError("remote base changed before retirement")
+                if not remote_safe(close=True):
+                    continue
                 if not remote_safe() or publisher.remote_main()!=base:
                     raise ValueError("remote state changed before requalification")
                 if stop.is_set():
