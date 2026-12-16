@@ -70,3 +70,16 @@ uniquement après contrôle du contrat distant, de main, du run terminal,
 du registre et de l'absence de candidat ou validation ambiguë. La ligne
 précédente est archivée dans queue_retries. retry reste réservé aux rejets.
 Les essais de reprise sont simulés. Aucune relance du ticket 11.
+
+## Références projetées
+
+16 décembre, ticket #20. L'agent a d'abord cherché le test à la racine
+puis tenté plusieurs recherches avant de lire son emplacement réel.
+Le contrat contenait le chemin complet. Le prompt suggère désormais
+les chemins context_paths en lecture seule présents dans la projection
+et distincts des fichiers modifiables, à concurrence de 4 096 caractères.
+Aucun contenu automatiquement injecté. Les chemins absents, les liens
+et les traversées ne sont pas proposés. La sélection des outils reste identique.
+Le dashboard agrège par tentative les appels réservés, les interruptions
+ou rejets de transport et le verdict de validation. Les données de transport
+manquantes peuvent sous-estimer les compteurs. Aucun log agent ajouté.

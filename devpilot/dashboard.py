@@ -103,13 +103,21 @@ def run_detail(root,run_id):
         value=optional_file(root,["runs",run_id,name])
         if value is not None:
             data["evidence"][name]=value
-    from .agent_diagnostics import summarize, classify
+    from .agent_diagnostics import summarize, classify, transport_summary
     for attempt in range(1,4):
         parts=["runs",run_id,f"attempt-{attempt:02d}"]
         raw=optional_file(root,parts+["agent-events.jsonl"])
         if raw is None:
             continue
         summary=summarize(raw)
+        summary.update(transport_summary(optional_file(root,parts+["metrics.jsonl"]) or ""))
+        summary["validation"]="unavailable"
+        try:
+            validation=json.loads(optional_file(root,parts+["validation.json"]) or "{}")
+            if validation.get("status") in ("validated","rejected","candidate"):
+                summary["validation"]=validation["status"]
+        except (AttributeError,ValueError,RecursionError):
+            pass
         diagnostic=optional_file(root,parts+["agent-diagnostic.json"])
         category=classify(raw,0,summary["edits"]>0)["category"]
         if diagnostic:
