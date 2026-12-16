@@ -16,7 +16,7 @@ def snapshot(repo, branch):
     if not isinstance(prs,list) or len(prs)>1:
         raise ValueError("ambiguous partial publication")
     number = prs[0]["number"] if prs else None
-    if number is not None and (type(number) is not int or number<1):
+    if prs and (type(number) is not int or number<1):
         raise ValueError("invalid PR identity")
     return ref, number
 
