@@ -106,3 +106,15 @@ Requete GraphQL reelle validee sur Archipel issue 22.
 
 Aucune modification du superviseur.
 Aucune autorisation automatique creee.
+
+## DA-05 — Intégration initiale (à qualifier)
+
+Option explicite --auto-admit, exige --auto-deliver, --adaptive et --execute-work.
+Les contrats automatiques sont distingués par leur chemin privé automatic-contracts.
+Les preuves et la politique sont persistées avant la transaction d'admission.
+La queue et le publisher revérifient provenance, confiance, catalogue, règles et preuves.
+Les autorisations manuelles restent compatibles. Désactiver la confiance bloque les
+contrats automatiques existants ; retirer --auto-admit bloque les nouvelles admissions.
+Une qualification refusée reste pending. La première version ne saute pas un ticket
+bloqué de priorité supérieure. Les tests de bout en bout et la reprise après interruption
+restent à qualifier avant activation.

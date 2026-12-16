@@ -46,8 +46,10 @@ def active_publications(state,limit=10):
         raise ValueError("publication monitoring limit exceeded; inspect backlog")
     return [dict(row) for row in rows]
 
-def tick(state,*,execute_work=False,stop=None,adaptive=False,auto_deliver=False):
+def tick(state,*,execute_work=False,stop=None,adaptive=False,auto_deliver=False,auto_admit=False):
     """Delivery takes precedence over starting a new job on a moving base."""
+    if auto_admit and not auto_deliver:
+        raise ValueError("automatic admission requires automatic delivery")
     if auto_deliver and not (execute_work and adaptive):
         raise ValueError("automatic delivery requires adaptive authorized execution")
     stop=stop or threading.Event()
@@ -78,6 +80,9 @@ def tick(state,*,execute_work=False,stop=None,adaptive=False,auto_deliver=False)
             if auto_deliver:
                 from .contracts import admit
                 result["admission"]=admit(state,rows)
+                if auto_admit and result["admission"] is None:
+                    from .auto_admission import admit as automatic_admit
+                    result["admission"]=automatic_admit(state,rows,stop)
             result["queue"]=queue.dispatch(state,adaptive=True) if adaptive else queue.dispatch(state)
             if result["queue"]["status"] in ("rejected","reauthorize","failed"):
                 result["status"]="attention"
@@ -112,9 +117,9 @@ def tick(state,*,execute_work=False,stop=None,adaptive=False,auto_deliver=False)
     save(state,result)
     return result
 
-def once(state,*,execute_work=False,adaptive=False,auto_deliver=False):
+def once(state,*,execute_work=False,adaptive=False,auto_deliver=False,auto_admit=False):
     with lock(state):
-        return tick(state,execute_work=execute_work,adaptive=adaptive,auto_deliver=auto_deliver)
+        return tick(state,execute_work=execute_work,adaptive=adaptive,auto_deliver=auto_deliver,auto_admit=auto_admit)
 
 def status(state):
     path=Path(state)/"service-status.json"
@@ -122,7 +127,9 @@ def status(state):
         return {"status":"never_run","remote_writes":False}
     return json.loads(path.read_text())
 
-def serve(state,*,interval=60,execute_work=False,adaptive=False,auto_deliver=False):
+def serve(state,*,interval=60,execute_work=False,adaptive=False,auto_deliver=False,auto_admit=False):
+    if auto_admit and not auto_deliver:
+        raise ValueError("automatic admission requires automatic delivery")
     if auto_deliver and not (execute_work and adaptive):
         raise ValueError("automatic delivery requires adaptive authorized execution")
     if type(interval) is not int or not 15<=interval<=3600:
@@ -136,7 +143,7 @@ def serve(state,*,interval=60,execute_work=False,adaptive=False,auto_deliver=Fal
             print(json.dumps({"event":"service_started","at":now(),"execution_enabled":execute_work,
                               "remote_writes":False,"state_dir":str(Path(state).resolve())}),flush=True)
             while not stop.is_set():
-                result=tick(state,execute_work=execute_work,stop=stop,adaptive=adaptive,auto_deliver=auto_deliver)
+                result=tick(state,execute_work=execute_work,stop=stop,adaptive=adaptive,auto_deliver=auto_deliver,auto_admit=auto_admit)
                 print(json.dumps(result),flush=True)
                 # Bounded backoff; no busy loops after remote or local failures.
                 stop.wait(max(interval,120) if result["status"]=="blocked" else interval)
