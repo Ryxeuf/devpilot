@@ -164,6 +164,32 @@ class DA05Integration(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publisher.verify_ticket(self.state,'fixture',isolation_base=advanced)
 
+    def test_requalification_real_admission_and_reservation(self):
+        from devpilot import requalification as rq, publication, prepublication
+        old=self.ready()
+        run="a"*32
+        with closing(queue.db_open(self.state)) as db,db:
+            db.execute("UPDATE queue SET status='delivery_isolated',run_id=?,reservation=?,error='stale_base before publication'",(run,run))
+        with closing(publication.ledger(self.state)) as db,db:
+            prepublication.tables(db)
+            db.execute("INSERT INTO prepublication_isolation VALUES(?,?)",(run,json.dumps(dict(run_id=run,base=self.base,repo=str(self.repo),branch="devpilot/"+run,ref=None,pr_number=None))))
+        self.git("commit","--allow-empty","-qm","new base")
+        base=self.git("rev-parse","HEAD")
+        self.git("update-ref","refs/remotes/origin/main",base)
+        self.remote["defaultBranchRef"]["target"]["oid"]=base
+        with patch.object(publisher,"remote_main",return_value=base),patch.object(prepublication,"snapshot",return_value=(None,None)):
+            self.assertEqual(rq.advance(self.state,queue.listing(self.state),threading.Event())["status"],"requalification_pending")
+        new=self.ready()
+        self.assertEqual(new["base"],base)
+        self.assertNotEqual(new["policy_path"],old["policy_path"])
+        self.assertTrue(Path(old["policy_path"]).exists())
+        def worker(*args,**kwargs):
+            self.assertNotEqual(kwargs["reserved_run_id"],run)
+            return dict(status="validated",run_id=kwargs["reserved_run_id"])
+        with patch.object(queue,"fetch_issues",return_value=[self.issue]),patch("devpilot.lifecycle.remote_main",return_value=base),patch("devpilot.worker.run_once",side_effect=worker):
+            self.assertEqual(queue.dispatch(self.state)["status"],"validated")
+        self.assertEqual(rq.archived(self.state),{run})
+
 
 if __name__=='__main__':
     unittest.main()
