@@ -326,3 +326,16 @@ def revalidate(state, row, previous):
         raise ValueError("GitHub provenance changed")
 
     return current
+
+
+def revalidate_stale(state,row,previous,observed_base):
+    """Read-only comparison: only the verified remote base may differ."""
+    current=inspect(state,row)
+    if current["base"]!=observed_base or previous["base"]!=row["base"]:
+        raise ValueError("stale provenance base mismatch")
+    expected=dict(previous,base=observed_base)
+    expected.pop("provenance_sha256")
+    expected["provenance_sha256"]=sha256(canonical(expected).encode())
+    if current!=expected:
+        raise ValueError("GitHub provenance changed beyond base")
+    return current

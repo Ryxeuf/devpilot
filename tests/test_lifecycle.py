@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 from devpilot import lifecycle,queue
 from devpilot.publication import ledger
+from devpilot import merge_intent
 
 class LifecycleTests(unittest.TestCase):
     def setUp(self):
@@ -23,7 +24,18 @@ class LifecycleTests(unittest.TestCase):
             db.execute("INSERT INTO queue(number,digest,payload,priority,deps,status,base,run_id) VALUES(?,?,?,?,?,?,?,?)",
                 (1,"digest","{}",50,"[]","validated",self.base,self.run))
 
+    def record_intent(self):
+        with closing(ledger(self.state)) as db:
+            merge_intent.record(self.state,dict(db.execute('SELECT * FROM publications').fetchone()))
+
+    def test_external_merge_without_intent(self):
+        with patch('devpilot.lifecycle.observe',return_value={'status':'merged'}):
+            with self.assertRaisesRegex(ValueError,'lacks trusted merge intent'):
+                lifecycle.reconcile(self.state,self.run,1)
+        self.assertEqual(queue.listing(self.state)[0]['status'],'validated')
+
     def test_merge_confirmed(self):
+        self.record_intent()
         with patch("devpilot.lifecycle.observe",return_value={"status":"merged"}),patch("devpilot.lifecycle.remote_main",return_value="e"*40),patch("devpilot.lifecycle.subprocess.check_output",return_value=json.dumps({"status":"ahead","merge_base_commit":{"sha":self.merge}}).encode()):
             self.assertTrue(lifecycle.reconcile(self.state,self.run,1)["queue_done"])
             self.assertTrue(lifecycle.reconcile(self.state,self.run,1)["queue_done"])
@@ -37,8 +49,9 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(queue.listing(self.state)[0]["status"],"validated")
 
     def test_wrong_ancestry(self):
+        self.record_intent()
         with patch("devpilot.lifecycle.observe",return_value={"status":"merged"}),patch("devpilot.lifecycle.remote_main",return_value="e"*40),patch("devpilot.lifecycle.subprocess.check_output",return_value=b'{"status":"diverged"}'):
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError,"not confirmed"):
                 lifecycle.reconcile(self.state,self.run,1)
         self.assertEqual(queue.listing(self.state)[0]["status"],"validated")
 

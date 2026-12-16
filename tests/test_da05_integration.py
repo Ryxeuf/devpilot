@@ -137,6 +137,33 @@ class DA05Integration(unittest.TestCase):
         self.ready()
         self.assertEqual(len(list((self.state/'automatic-contracts').iterdir())),1)
 
+    def test_stale_isolation_guard_real_contract(self):
+        self.ready()
+        with closing(queue.db_open(self.state)) as db,db:
+            db.execute("UPDATE queue SET status='validated',run_id='fixture' WHERE number=42")
+        self.git('commit','--allow-empty','-qm','advanced main')
+        advanced=self.git('rev-parse','HEAD')
+        self.git('update-ref','refs/remotes/origin/main',advanced)
+        self.remote['defaultBranchRef']['target']['oid']=advanced
+        with patch.object(publisher,'fetch_issues',return_value=[self.issue]):
+            publisher.verify_ticket(self.state,'fixture',isolation_base=advanced)
+            with self.assertRaises(ValueError):
+                publisher.verify_ticket(self.state,'fixture')
+            with self.assertRaises(ValueError):
+                publisher.verify_ticket(self.state,'fixture',isolation_base='f'*40)
+            self.remote['issue']['lastEditedAt']='2026-12-16T13:00:00Z'
+            with self.assertRaises(ValueError):
+                publisher.verify_ticket(self.state,'fixture',isolation_base=advanced)
+            self.remote['issue']['lastEditedAt']=None
+            self.remote['issue']['labels']=dict(nodes=[],totalCount=0,pageInfo=dict(hasNextPage=False))
+            with self.assertRaises(ValueError):
+                publisher.verify_ticket(self.state,'fixture',isolation_base=advanced)
+            self.remote['issue']['labels']=dict(nodes=self.issue['labels'],totalCount=1,pageInfo=dict(hasNextPage=False))
+            log=next((self.state/'qualifications').rglob('check-feature.log'))
+            log.write_text('tampered')
+            with self.assertRaises(ValueError):
+                publisher.verify_ticket(self.state,'fixture',isolation_base=advanced)
+
 
 if __name__=='__main__':
     unittest.main()

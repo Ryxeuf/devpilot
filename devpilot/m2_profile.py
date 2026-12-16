@@ -36,8 +36,10 @@ def projection(before):
 
 
 def sandbox(workspace, cwd="/workspace/archipel-m2/multiplayer"):
+    # Ubuntu uses /usr/lib64 for its ELF loader; Arch uses /usr/lib.
+    lib64 = "usr/lib64" if Path("/usr/lib64").is_dir() else "usr/lib"
     return ["bwrap","--unshare-all","--die-with-parent","--new-session",
-            "--ro-bind","/usr","/usr","--symlink","usr/lib","/lib","--symlink","usr/lib","/lib64",
+            "--ro-bind","/usr","/usr","--symlink","usr/lib","/lib","--symlink",lib64,"/lib64",
             "--symlink","usr/bin","/bin","--proc","/proc","--dev","/dev",
             "--tmpfs","/tmp","--dir","/home","--ro-bind",str(workspace),"/workspace",
             "--clearenv","--setenv","HOME","/tmp","--setenv","PATH","/usr/bin",

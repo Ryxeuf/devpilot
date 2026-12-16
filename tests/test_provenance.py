@@ -383,6 +383,26 @@ class ProvenanceTests(unittest.TestCase):
                     previous,
                 )
 
+    def test_stale_real_provenance_revocations(self):
+        import copy
+        previous=self.verify()
+        self.row["base"]=previous["base"]
+        self.remote["defaultBranchRef"]["target"]["oid"]="b"*40
+        baseline=copy.deepcopy(self.remote)
+        with patch.object(provenance,"fetch",side_effect=lambda n:self.remote):
+            self.assertEqual(provenance.revalidate_stale(self.state,self.row,previous,"b"*40)["base"],"b"*40)
+            for key,value in (("lastEditedAt","2026-12-16T13:00:00Z"),("includesCreatedEdit",True),("author",{"login":"Ryxeuf","id":"other"}),("labels",{"nodes":[],"totalCount":0,"pageInfo":{"hasNextPage":False}}),("body",self.body()+"changed")):
+                with self.subTest(key=key):
+                    self.remote=copy.deepcopy(baseline)
+                    self.remote["issue"][key]=value
+                    with self.assertRaises(ValueError):
+                        provenance.revalidate_stale(self.state,self.row,previous,"b"*40)
+            self.remote=baseline
+            self.policy["enabled"]=False
+            self.write_config()
+            with self.assertRaises(ValueError):
+                provenance.revalidate_stale(self.state,self.row,previous,"b"*40)
+
 
 if __name__ == "__main__":
     unittest.main()

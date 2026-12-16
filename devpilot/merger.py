@@ -8,7 +8,7 @@ import subprocess
 from .publication import approved, ledger
 from .publisher import verify_ticket, verify_commit
 from .registry import load
-from .lifecycle import reconcile, remote_main
+from .lifecycle import _reconcile_locked as reconcile, remote_main
 from .ci import api, inspect
 from .queue import REPO
 
@@ -48,6 +48,8 @@ def merge(state,run_id,*,execute=False):
                 "remote_writes":False,"would_merge":False}
         if pr.get("merged") is True:
             if execute:
+                from .merge_intent import require
+                require(state,p)
                 rec=reconcile(state,run_id,number)
                 if rec["status"]!="merged" or rec.get("queue_done") is not True:
                     raise ValueError("merged PR reconciliation not confirmed")
@@ -86,6 +88,8 @@ def merge(state,run_id,*,execute=False):
             raise ValueError("PR not ready or GitHub merge state not clean")
         # Expected head is enforced by GitHub at merge time. Strict required
         # checks are enforced server-side. No administrative bypass or --auto.
+        from .merge_intent import record
+        record(state,p)
         subprocess.run(["gh","pr","merge",str(number),"--repo",REPO,"--merge",
                         "--match-head-commit",commit],check=True,timeout=60,capture_output=True)
         rec=reconcile(state,run_id,number)

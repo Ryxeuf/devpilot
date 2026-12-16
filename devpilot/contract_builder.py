@@ -34,7 +34,7 @@ def git(repo, *args):
     ).strip()
 
 
-def verify_base(repo, base):
+def verify_base(repo, base, *, historical=False):
     if not re.fullmatch(r"[a-f0-9]{40}", base):
         raise ValueError("full base SHA required")
 
@@ -44,7 +44,7 @@ def verify_base(repo, base):
     if git(repo, "rev-parse", "--verify", base + "^{commit}") != base:
         raise ValueError("invalid base commit")
 
-    if git(repo, "rev-parse", "refs/remotes/origin/main") != base:
+    if not historical and git(repo, "rev-parse", "refs/remotes/origin/main") != base:
         raise ValueError("stale local base")
 
 
@@ -59,7 +59,7 @@ def verify_files(repo, base, files):
             raise ValueError("unexpected tree entry")
 
 
-def prepare(state, row, author, base):
+def prepare(state, row, author, base, *, historical=False):
     """Build an in-memory proposal, never an authorization."""
 
     policy = trust.load(state)
@@ -153,7 +153,7 @@ def prepare(state, row, author, base):
 
     repo = Path(policy.repo)
 
-    verify_base(repo, base)
+    verify_base(repo, base, **({"historical":True} if historical else {}))
     verify_files(repo, base, sorted(files))
 
     registry = {
