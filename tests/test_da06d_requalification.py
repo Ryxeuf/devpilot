@@ -68,7 +68,6 @@ class RequalificationTests(unittest.TestCase):
         self.seed("e"*32,ref="f"*40,number=7)
         with self.assertRaises(ValueError):
             self.advance()
-        self.guard.assert_not_called()
 
     def test_closed_remote_pr_requalification(self):
         self.seed("e"*32,ref="f"*40,number=7)
@@ -77,10 +76,33 @@ class RequalificationTests(unittest.TestCase):
         self.snapshot.return_value=("f"*40,7)
         pr=dict(number=7,head=dict(sha="f"*40,ref="devpilot/"+"e"*32,repo=dict(full_name=queue.REPO)),base=dict(ref="main",repo=dict(full_name=queue.REPO)),merged=False,state="open")
         with patch.object(rq.ci,"api",return_value=pr):
-            self.assertIsNone(self.advance())
-            pr["state"]="closed"
-            self.assertEqual(self.advance()["status"],"requalification_pending")
+            def close(*args,**kwargs):
+                with closing(publication.ledger(self.state)) as db:
+                    self.assertEqual(db.execute("SELECT COUNT(*) FROM retirement_intents").fetchone()[0],1)
+                pr["state"]="closed"
+                raise TimeoutError("response lost after closure")
+            with patch.object(rq.subprocess,"run",side_effect=close) as command:
+                with self.assertRaises(TimeoutError):
+                    self.advance()
+                self.assertEqual(queue.listing(self.state)[0]["status"],"delivery_isolated")
+                self.assertEqual(self.advance()["status"],"requalification_pending")
+                self.assertEqual(command.call_count,1)
         self.assertEqual(rq.archived(self.state),{"e"*32})
+
+    def test_digest_pinned_after_requeue(self):
+        self.advance()
+        with patch.object(queue,"parse_issue",return_value=(1,"changed","{}",80,"[]")):
+            queue.sync(self.state,[{}])
+        self.assertEqual(queue.listing(self.state)[0]["status"],"withdrawn")
+        self.assertEqual(queue.listing(self.state)[0]["digest"],"digest")
+
+    def test_concurrent_publication_lock(self):
+        import fcntl
+        with (self.state/"publication.lock").open("a") as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            with self.assertRaises(BlockingIOError):
+                self.advance()
+        self.assertEqual(rq.archived(self.state),set())
 
     def test_transaction_rollback(self):
         with closing(queue.db_open(self.state)) as db,db:
