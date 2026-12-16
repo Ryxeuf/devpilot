@@ -22,3 +22,15 @@ To allow only authorized tickets, create user override with systemctl --user edi
 CLI: python3 -m devpilot service once|run|status --state-dir ~/.local/state/devpilot. Run interval 15..3600 seconds after each cycle; blocked cycle waits at least 120 seconds. Up to 10 active publications per cycle, overflow blocks rather than silently starving. No hard total cycle deadline. Service lock prevents duplicate supervisors, existing locks protect queue and CI. Manual commands can still run independently. Tests cover nominal orchestration with mocks; actual systemd and authorized work execution require host qualification.
 
 15/12/2026 — PR #22 host acceptance A–E on 6d9c894: 179 tests OK in 0.995 s. Manual observation cycle 0.755079 s, imported 2 issues, no errors; persisted status identical. systemd user unit installed, active PID 101057, initial cycle 0.646669 s, imported 2 issues, no errors, execution_enabled=false, remote_writes=false, no active CI observations. At status sample memory 15.6M, peak 45.6M, CPU 129 ms. Enable succeeded (default.target.wants symlink). Observed nominal startup and status only; restart, logout/login, active dispatch, live CI and interrupted recovery not exercised. No Ollama inference or remote writes. Keep observe-only until a dedicated authorized-work qualification. Next PR #23: local read-only administration dashboard with explicit security boundary.
+
+## État qualifié le 16 décembre 2026
+
+Le complément [authorized-work.conf](../systemd/authorized-work.conf) active
+--execute-work et --adaptive sur le poste Archipel. Après fusion de #41,
+redémarrage sans run actif, deux unités actives et cycle ok avec cinq contrats
+importés, aucune erreur et aucune écriture distante. Le superviseur reste
+en attente lorsqu'il n'y a pas de travail autorisé. Le mode par défaut
+d'une nouvelle installation reste l'observation. Voir [conditions de départ
+et incidents](AUTHORIZED_WORK.md). Un échec terminal de la réservation exacte
+est maintenant réconcilié dans le cycle qui l'a lancé. Les réservations
+orphelines ou ambiguës restent soumises à récupération explicite.

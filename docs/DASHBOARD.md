@@ -64,3 +64,13 @@ Local administrative test: stop foreground/dashboard unit, run `python3 -m devpi
 15/12/2026 — PR #28 merged ddd9af1. PR #29 persists scalar host metrics in resources.sqlite3, ten-second UTC buckets (deduplicated across dashboard processes), raw retention 24 h, five-minute rollups 30 d, bounded row counts (8641 raw, 86410 rollups), WAL checkpointing. History periods 1h/24h/7d/30d, min/max/sample-weighted mean/count, sparse SVG plots, run timestamp window links, direct overview navigation. Full five-minute buckets only for long ranges; partial edges omitted. Disk throughput sums detected physical disks; GPU history is first GPU only. Host-level correlation not per-run attribution. Monitoring continues in dashboard process, not independent service; persistence failures flagged without blocking live samples. No historical network/temperature per-core or process accounting; no resource gating. Twelve tests added, not executed here. Next: autonomous lifecycle qualification with real resource observation, then Archipel backlog, adaptive scheduler.
 
 15/12/2026 — PR #29 acceptance A–E confirmed globally by maintainer on 3c0f1fb: 270 tests expected, historical storage, period views, run links and restart persistence recipe accepted. Raw test logs and sample counts not supplied. Full 30-day retention in production, overhead under load and correlation during a new real run remain unqualified. Ready for human review and merge. Next PR #30: qualify a complete real Archipel ticket lifecycle using existing local authorization, independent checks, explicit review, guarded publication/CI and reconciliation; observe resources throughout, retain evidence, verify failure and recovery boundaries. No new automatic merge or publication permissions implied.
+
+## État au 16 décembre 2026
+
+Le tableau de bord LAN reste en lecture seule. La version installée affiche
+les réservations, le cadrage distinct et les synthèses numériques des
+tentatives. La fiche du candidat #20 rend les compteurs sans la consigne
+locale de diagnostic. Les journaux agent et les métriques brutes restent
+locaux. Les formulaires de récupération et de nouvelle autorisation après
+échec exigent le mode administration sécurisé et la confirmation du run.
+Le serveur HTTP du réseau local ne donne pas accès à ces mutations.
