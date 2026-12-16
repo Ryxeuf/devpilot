@@ -11,5 +11,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Install and verify sandbox prerequisite
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          command -v bwrap
+          bwrap --unshare-user --ro-bind / / -- /bin/true
       - run: python3 -m unittest discover -s tests -v
       - run: git diff --check "${{ github.event.pull_request.base.sha }}" HEAD
