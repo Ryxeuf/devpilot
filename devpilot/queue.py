@@ -199,7 +199,7 @@ def _dispatch(state):
                     if (root/"runs.sqlite3").is_file():
                         with closing(sqlite3.connect(root/"runs.sqlite3")) as runs:
                             runs.row_factory=sqlite3.Row
-                            failed=runs.execute("SELECT * FROM runs WHERE id=? AND status='failed'",(reservation,)).fetchone()
+                            failed=runs.execute("SELECT * FROM runs WHERE id=? AND status='failed' AND finished_at IS NOT NULL AND ticket_id=?",(reservation,ticket['id'])).fetchone()
                         if failed and json.loads(failed["ticket_json"])==ticket and failed["repo"]==row["repo"] and failed["base_sha"]==row["base"]:
                             with closing(db_open(state)) as db, db:
                                 changed=db.execute("UPDATE queue SET status='failed',run_id=?,error=? WHERE number=? AND reservation=? AND status='running'",(reservation,str(exc)[:2000],row["number"],reservation)).rowcount
@@ -240,11 +240,11 @@ def drain(state,limit=5):
     with queue_lock(state):
         for _ in range(limit):
             result=_dispatch(state)
-            if result["status"] not in ("validated","rejected","reauthorize"):
+            if result["status"] not in ("validated","rejected","reauthorize","failed"):
                 return {"status":result["status"],"results":results}
             results.append(result)
-            if result["status"]=="rejected":
-                return {"status":"rejected","results":results}
+            if result["status"] in ("rejected","failed"):
+                return {"status":result["status"],"results":results}
     return {"status":"limit","results":results}
 
 
