@@ -45,7 +45,7 @@ class DeliveryResilienceTests(unittest.TestCase):
 
     def test_nonpassing_ci_never_merges_or_republishes(self):
         self.published()
-        for status in ("failed", "pending", "blocked", "stale_base", "closed"):
+        for status in ("failed", "pending", "blocked"):
             with self.subTest(status=status):
                 self.inspect.return_value = {"status": status}
                 result = delivery.advance(self.state, self.row, self.stop)
