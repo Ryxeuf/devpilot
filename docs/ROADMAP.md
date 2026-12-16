@@ -228,3 +228,7 @@ Reprise guidée avec repères courts. Admission depuis contrats locaux privés
 préparée pour le ticket suivant. Tests locaux sur digest, dépendances,
 type de fichier et base. Aucun assouplissement du registre.
 309 tests passés, git diff --check propre. Autorisation atomique vérifiée sur base temporaire.
+
+### Livraison automatique observée
+
+Archipel #21 a épuisé le premier budget. Après diagnostic local et reprise bornée, les six contrôles ont réussi. Le service a enregistré sa décision, publié et fusionné la PR #28 après la CI. Le commit de fusion est 0be63c8. Les rapports distinguent désormais cette décision de la validation humaine historique.

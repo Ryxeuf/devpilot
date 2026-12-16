@@ -161,7 +161,7 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
         if references:
             prompt += "\nRead-only references relative to /workspace. Use these exact paths if needed: "+json.dumps(references)
         if feedback:
-            prompt += '\nPrevious attempt feedback (check identifiers or human-reviewed diagnostic): '+json.dumps(list(feedback))+'. Start from the original base and correct the task. Do not change tests.'
+            prompt += '\nPrevious attempt feedback (check identifiers or local diagnostic): '+json.dumps(list(feedback))+'. Start from the original base and correct the task. Do not change tests.'
         # Limit regular output files in the sandbox process, not in the host worker.
         boot="import resource\nresource.setrlimit(resource.RLIMIT_FSIZE,(16*1024*1024,16*1024*1024))\n"+BOOT
         argv=["bwrap","--unshare-all","--die-with-parent","--new-session",

@@ -127,5 +127,5 @@ class Policy:
                       validation_profile="local-registry",policy_sha256=self.digest,
                       automatic_repair_eligible=bool(not accepted and "repair" in self.data and all(i["passed"] or i.get("category")=="assertion" for i in results)))
         (evidence/"validation.json").write_text(json.dumps(result,indent=2)+"\n")
-        (evidence/"report.md").write_text("# Local registry validation\n\nPolicy SHA256: "+self.digest+"\n\n"+"\n".join("- "+i["id"]+": "+("PASS" if i["passed"] else "FAIL") for i in results)+"\n\nHuman review required.\n")
+        (evidence/"report.md").write_text("# Local registry validation\n\nPolicy SHA256: "+self.digest+"\n\n"+"\n".join("- "+i["id"]+": "+("PASS" if i["passed"] else "FAIL") for i in results)+"\n\nPublication is gated by a separate local decision and protected CI.\n")
         return result
