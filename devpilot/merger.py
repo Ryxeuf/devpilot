@@ -47,7 +47,9 @@ def merge(state,run_id,*,execute=False):
         result={"run_id":run_id,"pr_number":number,"commit":commit,"base":base,
                 "remote_writes":False,"would_merge":False}
         if pr.get("merged") is True:
+            # External merges are observations, not permission to promote a revoked contract.
             if execute:
+                verify_ticket(state,run_id)
                 rec=reconcile(state,run_id,number)
                 if rec["status"]!="merged" or rec.get("queue_done") is not True:
                     raise ValueError("merged PR reconciliation not confirmed")
