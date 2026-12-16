@@ -180,4 +180,3 @@ def prepare(state, row, author, base):
         "policy_sha256": policy_digest,
         "policy": registry,
     }
-
