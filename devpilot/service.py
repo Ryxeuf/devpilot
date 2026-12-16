@@ -41,6 +41,8 @@ def active_publications(state,limit=10):
         rows=db.execute("""SELECT run_id,pr_number FROM publications
             WHERE pr_number IS NOT NULL AND status NOT IN ('merged','closed')
             ORDER BY run_id""").fetchall()
+    isolated={row["run_id"] for row in queue.listing(state) if row["status"]=="delivery_isolated"}
+    rows=[row for row in rows if row["run_id"] not in isolated]
     # Do not silently starve later publications.
     if len(rows)>limit:
         raise ValueError("publication monitoring limit exceeded; inspect backlog")
