@@ -244,3 +244,10 @@ liaison lors de la fusion dans la branche par défaut, selon la configuration
 du dépôt. Une PR antérieure reste inchangée. Aucun appel de fermeture
 direct depuis le service. La confirmation locale de fusion et la présence
 du commit dans main restent obligatoires pour passer à done.
+
+## Boucle de développement autonome
+
+Voir [AUTONOMOUS_DELIVERY.md](AUTONOMOUS_DELIVERY.md).
+
+- DA-01 : politique permanente de confiance — 326 tests locaux réussis et CI initiale verte.
+- DA-02 : génération automatique des contrats individuels.
