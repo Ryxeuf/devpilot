@@ -87,4 +87,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
     args.root.mkdir(mode=0o700, parents=True, exist_ok=True)
     for output in (1024, 2048, 4096):
-        print(json.dumps(trial(args.root, args.task, output)), flush=True)
+        from .admission import reason
+        gate = reason(args.root, Budget(6,6*output,300,output))
+        if gate:
+            raise SystemExit("lab deferred: "+gate)
+        result = trial(args.root,args.task,output)
+        print(json.dumps(result),flush=True)
+        if result.get("category") == "resource_pressure":
+            raise SystemExit("lab stopped on memory pressure")

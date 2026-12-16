@@ -161,7 +161,9 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
             with (evidence/"agent-events.jsonl").open("wb") as out,(evidence/"stderr.log").open("wb") as err:
                 proc=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=out,stderr=err,close_fds=True,start_new_session=True)
                 try:
-                    code=proc.wait(timeout=(max(1,session.deadline-time.monotonic())+20 if session is not None else budget.seconds+20 if budget else 620))
+                    from .admission import wait_agent
+                    timeout = max(1,session.deadline-time.monotonic())+20 if session is not None else budget.seconds+20 if budget else 620
+                    code=wait_agent(proc,timeout,evidence)
                 finally:
                     if proc.poll() is None:
                         try:

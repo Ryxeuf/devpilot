@@ -8,7 +8,8 @@ from devpilot.budget import Budget
 
 
 class AdmissionTests(unittest.TestCase):
-    def test_capacity(self):
+    @patch("devpilot.admission.pressure", return_value=0)
+    def test_capacity(self,pressure):
         with patch("devpilot.admission.memory",return_value=dict(ram=dict(available=9*1024**3),swap=None)), \
              patch("devpilot.admission.shutil.disk_usage") as disk, patch("devpilot.admission.gpu") as gpu:
             disk.return_value.free=10*1024**3
@@ -31,3 +32,15 @@ class AdmissionTests(unittest.TestCase):
             fetch.assert_called_once()
             self.assertEqual(json.loads((Path(state)/"planning.json").read_text()),[dict(number=1,title="a")])
             self.assertFalse((Path(state)/"queue.sqlite3").exists())
+
+    def test_stalled_memory(self):
+        from unittest.mock import Mock
+        import subprocess
+        with patch("devpilot.admission.read",return_value="some avg10=9.00\nfull avg10=5.12 avg60=2"):
+            self.assertEqual(admission.pressure(),5.12)
+        proc=Mock()
+        proc.wait.side_effect=subprocess.TimeoutExpired("fixture",2)
+        with tempfile.TemporaryDirectory() as tmp, patch("devpilot.admission.runtime_limit",return_value="memory_stall"):
+            with self.assertRaisesRegex(ValueError,"memory_stall"):
+                admission.wait_agent(proc,30,Path(tmp))
+            self.assertEqual(json.loads((Path(tmp)/"agent-diagnostic.json").read_text())["category"],"resource_pressure")

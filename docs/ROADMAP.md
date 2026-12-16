@@ -183,3 +183,8 @@ en cours. Suite prévue pour la régulation des ressources et le travail autoris
 293 tests locaux passés, git diff --check propre. Report sans réservation
 et séparation des sujets de cadrage testés. Qualification du service sur #20
 à suivre. Les autres projets restent en observation.
+
+16 décembre — Arrêt de la série sous pression mémoire, nouveaux seuils et
+interruption contrôlée du worker. 294 tests réussis, git diff --check propre.
+Le déclenchement du garde-fou est testé par simulation. Pas de test de
+saturation volontaire du poste. Voir AUTHORIZED_WORK.md.
