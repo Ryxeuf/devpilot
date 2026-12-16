@@ -16,3 +16,7 @@ P0 : isoler uniquement une CI définitivement échouée, sur observation persist
 6. Régression : livraison nominale, protections, reprise après push et fusion inchangées.
 
 Les cas stale_base et closed exigent des transitions distinctes, à spécifier ensuite. Réparation distante non autorisée dans ce lot. Tests en fixtures temporaires uniquement. Aucun test de cette proposition exécuté ; aucun code de production modifié.
+
+### Complément PR #59
+
+Audit distant en lecture seule des PR isolées, limité à dix entrées ; identité PR vérifiée, fusion externe ou audit incertain bloque le dispatch sans promotion ni écriture distante. Test de dispatch réel SQLite avec worker, réseau et contrôles externes simulés : ticket indépendant exécuté, dépendant prioritaire non réservé. CI de la première version réussie (#28), nouvelle version à qualifier. Limite : au-delà de dix isolations, intervention manuelle ; aucun mécanisme de désisolation automatique.
