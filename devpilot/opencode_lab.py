@@ -13,7 +13,9 @@ from pathlib import Path
 from .relay import GatewayServer, MODEL
 
 
-def config(mode='text'):
+def config(mode='text', budget=None):
+    from .budget import Budget
+    budget = budget or Budget()
     from .tool_compat import READ, WRITE
     permissions={'*':'deny'}
     if mode!='text':
@@ -21,7 +23,7 @@ def config(mode='text'):
     return {
         "provider":{"devpilot":{"npm":"@ai-sdk/openai-compatible","name":"DevPilot",
             "options":{"baseURL":"http://127.0.0.1:11435/v1","apiKey":"local-lab"},
-            "models":{MODEL:{"name":"Archipel Coder","limit":{"context":32768,"output":128 if mode=="text" else 1024}}}}},
+            "models":{MODEL:{"name":"Archipel Coder","limit":{"context":budget.context,"output":128 if mode=="text" else budget.output}}}}},
         "model":"devpilot/"+MODEL,
         "small_model":"devpilot/"+MODEL,
         "permission":permissions,

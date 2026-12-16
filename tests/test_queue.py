@@ -171,6 +171,7 @@ class QueueTests(unittest.TestCase):
         with closing(queue.db_open(self.state)) as db, db:
             db.execute("UPDATE queue SET policy_path='policy',policy_sha256='approved'")
         from types import SimpleNamespace
-        with patch("devpilot.queue.fetch_issues",return_value=issues),patch("devpilot.lifecycle.remote_main",return_value="base"),patch("devpilot.registry.load",return_value=SimpleNamespace(digest="approved")),patch("devpilot.worker.run_once",side_effect=lambda *a,**kw: {"status":"validated","run_id":kw["reserved_run_id"]}) as run:
+        with patch("devpilot.queue.fetch_issues",return_value=issues),patch("devpilot.lifecycle.remote_main",return_value="base"),patch("devpilot.registry.load",return_value=SimpleNamespace(digest="approved",data={"inference":dict(calls=8,tokens=32768,seconds=900,output=4096,context=32768)})),patch("devpilot.worker.run_once",side_effect=lambda *a,**kw: {"status":"validated","run_id":kw["reserved_run_id"]}) as run:
             self.assertEqual(queue.dispatch(self.state)["status"],"validated")
             self.assertEqual(run.call_args.kwargs["expected_policy_sha256"],"approved")
+            self.assertEqual(run.call_args.kwargs["budget"].output,4096)

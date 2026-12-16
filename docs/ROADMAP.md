@@ -170,3 +170,7 @@ PR #19: 149 unit tests reported OK by maintainer, raw logs not supplied. Added d
 16 décembre 2026 — Réconciliation testée en simulation, qualification réelle
 à venir. Priorité suivante aux budgets locaux puis laboratoire comparatif,
 administration des incidents et découpage PERF-01 avant reprise.
+
+16 décembre 2026 — [Budgets locaux](INFERENCE.md) et laboratoire de transport
+simulé disponibles. Reste à qualifier le modèle en isolation sur les trois
+profils avant tout changement des défauts ou reprise de PERF-01.

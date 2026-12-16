@@ -17,18 +17,23 @@ class GenericRepairTests(unittest.TestCase):
         self.ticket={"id":"generic","max_attempts":3}
         self.policy=SimpleNamespace(data={"repair":{"max_attempts":2,"assertion_checks":["verify"]}})
         self.calls=[]
-    def invoke(self,eligible=True,exhaust=False,policy=None):
+    def invoke(self,eligible=True,exhaust=False,policy=None,budget=None):
         def fake(ticket,worktree,**kw):
             self.calls.append(kw)
             (kw["evidence"]/"candidate.diff").write_text(str(len(self.calls)))
             if exhaust:
-                kw["session"].reserve(1024)
+                kw["session"].reserve(kw["budget"].output)
             success=len(self.calls)>1
             return {"status":"validated" if success else "rejected","automatic_repair_eligible":eligible,
                     "check_results":[{"id":"verify","passed":success}]}
         with patch("devpilot.repair.run_candidate",side_effect=fake):
             return execute(self.ticket,self.wt,True,lambda *a,**kw:None,policy=policy or self.policy,
-                           budget=Budget(1,1024,30) if exhaust else Budget(8,8192,60))
+                           budget=budget or (Budget(1,1024,30) if exhaust else Budget(8,8192,60)))
+    def test_large_output_shared_reservations(self):
+        result=self.invoke(exhaust=True,budget=Budget(2,8192,60,4096))
+        self.assertEqual(result["shared_budget"]["reserved"],8192)
+        self.assertEqual(result["shared_budget"]["calls"],2)
+
     def test_repair_shared_session(self):
         result=self.invoke()
         self.assertEqual(result["status"],"validated")

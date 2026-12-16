@@ -59,7 +59,7 @@ def execute(ticket,worktree,validate_checks,event, *, budget=None, policy=None, 
         if policy is not None:
             if session is None or result.get("automatic_repair_eligible") is not True:
                 break
-            if session.calls>=session.max_calls or session.reserved+1024>session.token_budget or time.monotonic()>=session.deadline:
+            if session.calls>=session.max_calls or session.reserved+budget.output>session.token_budget or time.monotonic()>=session.deadline:
                 event("repair_budget_exhausted",attempt=number)
                 break
             from .repair_diagnostics import feedback as safe_feedback
