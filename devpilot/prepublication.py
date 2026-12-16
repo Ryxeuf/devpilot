@@ -55,7 +55,7 @@ def recover(state, binding, stop):
         if data.get("diff_check") is not True:
             raise ValueError("diff verification missing")
         _,repo,patch,_=publication.approved(state,run) if prior else publication.checked_evidence(state,run,row,data["candidate_sha256"])
-        verified=publisher.verify_ticket(state,run)
+        verified=publisher.verify_ticket(state,run,isolation_base=base)
         if registry.load(verified["policy_path"],repo,row["base_sha"],json.loads(row["ticket_json"])).digest!=verified["policy_sha256"]:
             raise ValueError("policy changed")
         branch="devpilot/"+run
