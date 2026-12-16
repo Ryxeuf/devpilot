@@ -139,6 +139,7 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
         thread=threading.Thread(target=server.serve_forever,daemon=True)
         thread.start()
         prompt="Modify only these existing files: "+json.dumps(ticket["allowed_paths"])+". Do not execute commands. Task: "+ticket["objective"]+"\nAcceptance criteria: "+json.dumps(ticket["acceptance_criteria"],ensure_ascii=True)
+        prompt += "\nUse targeted grep and short reads around relevant symbols; avoid reading entire large files or historical documentation. Make small edits using actual tool calls, not textual tool-call markup. Append a concise trace if requested. Do not execute shell commands."
         if feedback:
             prompt += '\nPrevious attempt feedback (check identifiers or human-reviewed diagnostic): '+json.dumps(list(feedback))+'. Start from the original base and correct the task. Do not change tests.'
         # Limit regular output files in the sandbox process, not in the host worker.
@@ -169,8 +170,12 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
                             pass
                         proc.wait()
             raw=(evidence/"agent-events.jsonl").read_text(errors="replace")
-            if code!=0 or not verify_task(raw,None,WRITE,{"edit","write"}):
-                raise ValueError("agent did not complete an edit; inspect evidence")
+            from .agent_diagnostics import classify
+            verified=verify_task(raw,None,WRITE,{"edit","write"})
+            diagnostic=classify(raw,code,verified)
+            (evidence/"agent-diagnostic.json").write_text(json.dumps(diagnostic,indent=2)+"\n")
+            if diagnostic["category"]!="completed":
+                raise ValueError("agent did not complete an edit: "+diagnostic["category"]+"; inspect evidence")
         finally:
             server.shutdown()
             thread.join()

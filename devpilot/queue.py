@@ -189,6 +189,24 @@ def _dispatch(state):
         # Keep reservation for explicit recovery: the worker may already have committed evidence.
         with closing(db_open(state)) as db, db:
             db.execute("UPDATE queue SET error=? WHERE number=? AND reservation=?",(str(exc)[:2000],row["number"],reservation))
+        # Reconcile only an exactly matching terminal failed run. Ambiguous
+        # interruptions and candidates still require explicit recovery.
+        if not isinstance(exc,KeyboardInterrupt):
+            try:
+                root=Path(state)
+                with (root/"worker.lock").open("a") as lock:
+                    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    if (root/"runs.sqlite3").is_file():
+                        with closing(sqlite3.connect(root/"runs.sqlite3")) as runs:
+                            runs.row_factory=sqlite3.Row
+                            failed=runs.execute("SELECT * FROM runs WHERE id=? AND status='failed'",(reservation,)).fetchone()
+                        if failed and json.loads(failed["ticket_json"])==ticket and failed["repo"]==row["repo"] and failed["base_sha"]==row["base"]:
+                            with closing(db_open(state)) as db, db:
+                                changed=db.execute("UPDATE queue SET status='failed',run_id=?,error=? WHERE number=? AND reservation=? AND status='running'",(reservation,str(exc)[:2000],row["number"],reservation)).rowcount
+                            if changed==1:
+                                return {"number":row["number"],"status":"failed","run_id":reservation,"error":str(exc)[:2000]}
+            except (OSError,ValueError,TypeError,KeyError,sqlite3.Error):
+                pass
         raise
     with closing(db_open(state)) as db, db:
         db.execute("UPDATE queue SET status=?,run_id=? WHERE number=? AND reservation=? AND status='running'",(status,result["run_id"],row["number"],reservation))
