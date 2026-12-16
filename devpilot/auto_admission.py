@@ -103,6 +103,8 @@ def guard(state, row):
     trust.private_directory(root)
     trust.private_directory(path.parent)
     record = json.loads(trust.read_private(path.parent / "binding.json"))
+    if digest(builder.canonical(record).encode()) != path.parent.name:
+        raise ValueError("automatic record digest mismatch")
     proposal = record["proposal"]
     evidence = record["evidence"]
     previous = record["provenance"]
@@ -127,6 +129,11 @@ def guard(state, row):
     raw = dict(evidence)
     if raw.pop("evidence_sha256") != digest(builder.canonical(raw).encode()):
         raise ValueError("qualification digest mismatch")
+    from .qualification_evidence import verify_bundle
+    bundle = state / "qualifications" / "archipel" / str(row["number"]) / evidence["evidence_sha256"]
+    verify_bundle(bundle, evidence, proposal["policy"])
+    if set(evidence["checks"]) != set(proposal["policy"]["required"]):
+        raise ValueError("qualification checks mismatch")
     if proof_manifest(state, evidence) != record["artifacts"]:
         raise ValueError("qualification artifacts changed")
 
@@ -140,7 +147,10 @@ def admit(state, rows, stop):
     if any(row["status"] in ("ready", "running", "validated") for row in rows):
         return None
     done = {row["number"] for row in rows if row["status"] == "done"}
+    blocked = []
     for row in rows:
+        if stop.is_set():
+            return None
         if row["status"] != "pending" or not set(json.loads(row["deps"])) <= done:
             continue
         if contracts.binding(state, row["number"]) is not None:
@@ -153,7 +163,8 @@ def admit(state, rows, stop):
             proposal = builder.prepare(state, row, previous["author"], previous["base"])
             evidence = qualification.qualify(state, row, previous["author"], proposal, persist_evidence=True)
             if evidence["status"] != "qualified":
-                return {"status": "qualification_rejected", "number": row["number"]}
+                blocked.append({"status": "qualification_rejected", "number": row["number"]})
+                continue
             if stop.is_set():
                 return None
             record = {"proposal": proposal, "provenance": previous, "evidence": evidence,
@@ -172,5 +183,5 @@ def admit(state, rows, stop):
             return queue.authorize(state, row["number"], row["digest"], proposal["repo"],
                                    proposal["base"], path, expected_policy=proposal["policy_sha256"])
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
-            return {"status": "admission_blocked", "number": row["number"], "reason": str(exc)[:500]}
-    return None
+            blocked.append({"status": "admission_blocked", "number": row["number"], "reason": str(exc)[:500]})
+    return {"status": "admission_blocked", "tickets": blocked} if blocked else None
