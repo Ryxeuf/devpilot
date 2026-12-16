@@ -90,13 +90,17 @@ def advance(state, rows, stop):
                 if (e["run_id"]!=run or e["base"]!=row["base"] or e["repo"]!=row["repo"]
                     or e["branch"]!="devpilot/"+run):
                     raise ValueError("isolation identity mismatch")
-                # Published branches/PRs require explicit resolution, not automatic retry.
+                # Remote PR retirement requires an intact historical contract.
                 base=publisher.remote_main()
                 if not re.fullmatch(r"[a-f0-9]{40}",base):
                     raise ValueError("invalid remote base")
                 if base==row["base"]:
                     continue
                 auto_admission.guard(state,row,isolation_base=base)
+                with closing(queue.db_open(state)) as db:
+                    current=db.execute("SELECT * FROM queue WHERE number=?",(row["number"],)).fetchone()
+                    if not current or dict(current)!=row:
+                        raise ValueError("requalification binding changed before retirement")
                 if publisher.remote_main()!=base:
                     raise ValueError("remote base changed before retirement")
                 if not remote_safe(close=True):
