@@ -57,7 +57,7 @@ def find_pr(branch,commit):
         raise ValueError("existing PR conflicts with approved publication")
     return p
 
-def verify_ticket(state,run_id):
+def verify_ticket(state,run_id,*,isolation_base=None):
     with closing(db_open(state)) as db, db:
         rows=db.execute("SELECT * FROM queue WHERE run_id=?",(run_id,)).fetchall()
     if len(rows)!=1 or rows[0]["status"]!="validated":
@@ -67,7 +67,7 @@ def verify_ticket(state,run_id):
     if len(matches)!=1 or matches[0][1]!=row["digest"]:
         raise ValueError("remote ticket withdrawn or changed")
     from .auto_admission import guard
-    guard(state, dict(row))
+    guard(state, dict(row), **({"isolation_base":isolation_base} if isolation_base is not None else {}))
     return row
 
 def verify_commit(repo,commit,base,patch):
