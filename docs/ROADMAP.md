@@ -251,3 +251,7 @@ Voir [AUTONOMOUS_DELIVERY.md](AUTONOMOUS_DELIVERY.md).
 
 - DA-01 : politique permanente de confiance — 326 tests locaux réussis et CI initiale verte.
 - DA-02 : génération automatique des contrats individuels.
+
+## DA-06D — Isolation CI (candidate)
+
+PR #58 fusionnée. Statut queue `delivery_isolated` distinct des échecs worker, preuve CI persistée et identité vérifiée, exclusion du dispatch de livraison et du monitoring CI normal, affichage alertes. Pas de retry ni de promotion de dépendance. Tests SQLite et cycle superviseur simulé ajoutés ; CI à exécuter. Surveillance des fusions externes isolées et qualification réelle des dépendances restent à compléter. Voir docs/DA06D-TERMINAL-DELIVERY.md.
