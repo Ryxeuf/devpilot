@@ -52,3 +52,7 @@ Critères de réception
 État de validation
 
 Tests unitaires à exécuter avant publication. Aucune qualification réelle revendiquée à ce stade.
+
+## DA-02 — Construction déterministe
+
+Ajout du catalogue local des contrôles et du constructeur de propositions de contrats. Les projections sont vérifiées sur le commit Git de référence. Aucun contrat actif ni aucune autorisation ne sont écrits. La provenance distante, la qualification indépendante et la publication atomique restent des prérequis à toute activation.
