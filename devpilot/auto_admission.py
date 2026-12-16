@@ -89,7 +89,7 @@ def proof_manifest(state, evidence):
     return result
 
 
-def guard(state, row):
+def guard(state, row, *, isolation_base=None):
     """Called by the actual dispatcher and publisher, including CLI paths."""
     if not row.get("policy_path"):
         return
@@ -113,9 +113,12 @@ def guard(state, row):
             or proposal["policy_sha256"] != row["policy_sha256"]
             or digest(trust.read_private(path)) != row["policy_sha256"]):
         raise ValueError("automatic binding mismatch")
-    provenance.revalidate(state, pending(row), previous)
+    if isolation_base is None:
+        provenance.revalidate(state, pending(row), previous)
+    else:
+        provenance.revalidate_stale(state, pending(row), previous, isolation_base)
     verify_origin(row["repo"])
-    if builder.prepare(state, pending(row), previous["author"], row["base"]) != proposal:
+    if builder.prepare(state, pending(row), previous["author"], row["base"], **({"historical":True} if isolation_base is not None else {})) != proposal:
         raise ValueError("automatic proposal changed")
     if (evidence["status"] != "qualified" or not evidence["checks"]
             or not all(c["accepted"] is True for c in evidence["checks"].values())
