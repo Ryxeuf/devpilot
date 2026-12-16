@@ -179,7 +179,7 @@ class PublicationTests(unittest.TestCase):
             prepare(self.state,self.id)
             with closing(publication.ledger(self.state)) as db,db:
                 db.execute("UPDATE publications SET pr_number=3")
-            for status in ("blocked","failed","pending","closed","stale_base"):
+            for status in ("blocked","failed","pending"):
                 inspect.return_value={"status":status}
                 self.assertEqual(delivery.advance(self.state,row,stop)["status"],status)
             merge.assert_not_called()

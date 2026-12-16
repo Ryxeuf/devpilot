@@ -20,3 +20,7 @@ Les cas stale_base et closed exigent des transitions distinctes, à spécifier e
 ### Complément PR #59
 
 Audit distant en lecture seule des PR isolées, limité à dix entrées ; identité PR vérifiée, fusion externe ou audit incertain bloque le dispatch sans promotion ni écriture distante. Test de dispatch réel SQLite avec worker, réseau et contrôles externes simulés : ticket indépendant exécuté, dépendant prioritaire non réservé. CI de la première version réussie (#28), nouvelle version à qualifier. Limite : au-delà de dix isolations, intervention manuelle ; aucun mécanisme de désisolation automatique.
+
+### DA-06D.3 — transitions distinctes après publication
+
+Une observation persistée `stale_base` ou `closed` déclenche le même état de quarantaine `delivery_isolated`, avec motif distinct dans error. Les contrôles d'identité restent obligatoires. Pas de fermeture, de réouverture, de retry ou de fusion distante. L'audit des PR isolées reste actif, y compris si une PR fermée est rouverte. Une base obsolète avant publication n'est pas couverte par ce lot : le registre peut ne pas contenir de PR et une publication partielle doit être réconciliée avant toute transition. Tests non exécutés localement.
