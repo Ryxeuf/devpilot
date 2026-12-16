@@ -136,7 +136,7 @@ def run_detail(root,run_id):
     return data
 
 def pill(value):
-    kind="good" if value in ("ok","done","validated","approved","merged","passed","ci_passed") else "bad" if value in ("failed","rejected","blocked","ci_failed") else "warn"
+    kind="good" if value in ("ok","done","validated","approved","merged","passed","ci_passed") else "bad" if value in ("failed","rejected","blocked","ci_failed","delivery_isolated") else "warn"
     return '<span class="pill '+kind+'">'+e(value)+"</span>"
 
 def link_run(value):

@@ -41,10 +41,37 @@ def active_publications(state,limit=10):
         rows=db.execute("""SELECT run_id,pr_number FROM publications
             WHERE pr_number IS NOT NULL AND status NOT IN ('merged','closed')
             ORDER BY run_id""").fetchall()
+    isolated={row["run_id"] for row in queue.listing(state) if row["status"]=="delivery_isolated"}
+    rows=[row for row in rows if row["run_id"] not in isolated]
     # Do not silently starve later publications.
     if len(rows)>limit:
         raise ValueError("publication monitoring limit exceeded; inspect backlog")
     return [dict(row) for row in rows]
+
+def isolated_observations(state, limit=10):
+    """Read-only audit, separate from normal CI and never reconcile isolated runs."""
+    from .merger import identity
+    isolated={row["run_id"] for row in queue.listing(state) if row["status"]=="delivery_isolated"}
+    if not isolated:
+        return []
+    with closing(ledger(state)) as db:
+        entries=[dict(p) for p in db.execute("SELECT * FROM publications ORDER BY run_id")
+                 if p["run_id"] in isolated]
+    if len(entries)!=len(isolated) or len(entries)>limit:
+        raise ValueError("isolated publication audit requires manual inspection")
+    results=[]
+    for p in entries:
+        pr=ci.api("pulls/"+str(p["pr_number"]))
+        identity(pr,p)
+        if pr.get("merged") is True:
+            status="external_merge"
+        elif pr.get("state") in ("open","closed") and pr.get("merged") is False:
+            status=pr["state"]
+        else:
+            raise ValueError("unknown isolated PR state")
+        results.append({"run_id":p["run_id"],"pr_number":p["pr_number"],"status":status})
+    return results
+
 
 def tick(state,*,execute_work=False,stop=None,adaptive=False,auto_deliver=False,auto_admit=False):
     """Delivery takes precedence over starting a new job on a moving base."""
@@ -63,6 +90,10 @@ def tick(state,*,execute_work=False,stop=None,adaptive=False,auto_deliver=False,
         snapshot=queue.sync(state,queue.fetch_issues())
         result["sync"]=snapshot
         rows=queue.listing(state)
+        if any(row["status"]=="delivery_isolated" for row in rows) and not stop.is_set():
+            result["isolated_publications"]=isolated_observations(state)
+            if any(p["status"]=="external_merge" for p in result["isolated_publications"]):
+                raise ValueError("isolated PR merged externally; manual reconciliation required")
         waiting=[row for row in rows if row["status"]=="validated"]
         if any(row["status"]=="running" for row in rows):
             result["status"]="blocked"
