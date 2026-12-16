@@ -271,3 +271,7 @@ Candidate implementation and SQLite fixtures; CI pending. Remaining qualificatio
 ### Qualification complémentaire
 
 Les commandes prepare et observe prennent publication.lock ; publisher utilise les variantes internes sous verrou. Tests ajoutés : contention des entrées directes, arrêt réel d'un processus fork via os._exit après commit des preuves avant UPDATE queue, reprise SQLite, dépôt Git temporaire avec remote bare et vérification réelle du commit. API GitHub simulée. CI à vérifier, aucun déploiement. La contention teste les fonctions appelées par la CLI, pas le parsing CLI.
+
+## Candidate implementation
+
+Persistent exact merge intent before gh merge; shared publication lock for reconciliation; historical base comparison restricted to read-only isolation. Unit fixtures added. CI pending. Intent proves authorization to attempt merge, not actor identity; legacy merges without intent require manual reconciliation. Full integration and existing fixture compatibility must be checked before merge.
