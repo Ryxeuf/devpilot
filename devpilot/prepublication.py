@@ -108,6 +108,9 @@ def audit(state, runs):
             raise ValueError("isolated partial publication changed")
         if number:
             pr=ci.api("pulls/"+str(number))
+            from .requalification import archived
+            if e["run_id"] in archived(state) and (pr.get("state")!="closed" or pr.get("merged") is not False):
+                raise ValueError("retired partial PR reopened or merged")
             if pr!=e["pr"]:
                 # Mutable metadata is intentionally not trusted as identity.
                 merger.identity(pr,dict(pr_number=number,branch=e["branch"],commit_sha=e["pr"]["head"]["sha"]))
