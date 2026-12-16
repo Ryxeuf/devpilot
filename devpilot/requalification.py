@@ -64,8 +64,10 @@ def advance(state, rows, stop):
                         raise ValueError("remote publication changed")
                     if number is None:
                         return ref is None and e["ref"] is None
-                    if not p:
-                        raise ValueError("missing publication ledger")
+                    if (not p or p["branch"]!=e["branch"] or p["base_sha"]!=row["base"]
+                            or p["pr_number"]!=number or not re.fullmatch(r"[a-f0-9]{40}",p["commit_sha"])
+                            or e["ref"] not in (None,p["commit_sha"])):
+                        raise ValueError("publication ledger identity mismatch")
                     pr=ci.api("pulls/"+str(number))
                     merger.identity(pr,dict(p))
                     if pr.get("merged") is not False:
@@ -84,6 +86,13 @@ def advance(state, rows, stop):
                             raise ValueError("retirement intent mismatch")
                     if stop.is_set():
                         return False
+                    auto_admission.guard(state,row,isolation_base=base)
+                    if publisher.remote_main()!=base or stop.is_set():
+                        raise ValueError("retirement authorization changed")
+                    latest=ci.api("pulls/"+str(number))
+                    merger.identity(latest,dict(p))
+                    if latest.get("state")!="open" or latest.get("merged") is not False:
+                        raise ValueError("PR changed before retirement")
                     subprocess.run(["gh","pr","close",str(number),"--repo",queue.REPO],check=True,timeout=60,capture_output=True)
                     return remote_safe()
 
@@ -107,6 +116,7 @@ def advance(state, rows, stop):
                     continue
                 if not remote_safe() or publisher.remote_main()!=base:
                     raise ValueError("remote state changed before requalification")
+                auto_admission.guard(state,row,isolation_base=base)
                 if stop.is_set():
                     return None
                 with closing(queue.db_open(state)) as db,db:
