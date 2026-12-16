@@ -47,7 +47,7 @@ def runtime_limit():
     return None
 
 
-def wait_agent(proc, timeout, evidence):
+def wait_agent(proc, timeout, evidence, quota_refused=None):
     import json
     import subprocess
     import time
@@ -57,10 +57,17 @@ def wait_agent(proc, timeout, evidence):
         if remaining <= 0:
             raise subprocess.TimeoutExpired("OpenCode", timeout)
         try:
-            return proc.wait(timeout=min(2, remaining))
+            code=proc.wait(timeout=min(2, remaining))
         except subprocess.TimeoutExpired:
             cause = runtime_limit()
             if cause:
                 (evidence/"agent-diagnostic.json").write_text(json.dumps(
                     dict(category="resource_pressure",reason=cause,verified_edit=False)))
                 raise ValueError("agent stopped on resource pressure: "+cause)
+            code=None
+        if quota_refused is not None and quota_refused.is_set():
+            (evidence/"agent-diagnostic.json").write_text(json.dumps(
+                dict(category="budget_exhausted",verified_edit=False)))
+            raise ValueError("relay refused additional inference: budget exhausted")
+        if code is not None:
+            return code

@@ -203,3 +203,8 @@ propre. La seconde tentative indépendante a été refusée avant validation.
 événements et lien de réservation. Premier essai du nouveau test placé dans
 la mauvaise classe, déplacé dans DashboardTests. 299 tests réussis après
 correction et git diff --check propre. Voir AUTHORIZED_WORK.md.
+
+16 décembre — Arrêt du client sur refus effectif du quota. 300 tests
+locaux réussis et git diff --check propre. Refus et fin normale du dernier
+appel autorisé testés sur socket avec amont simulé, attente simulée.
+Les mesures de la campagne en cours précèdent ce changement.

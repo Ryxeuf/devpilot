@@ -53,6 +53,7 @@ class ProfileLab(unittest.TestCase):
                                 response = client.getresponse()
                                 response.read()
                                 self.assertEqual(response.status, expected)
+                                self.assertEqual(server.quota_refused.is_set(),expected==429)
                             finally:
                                 client.close()
                     finally:

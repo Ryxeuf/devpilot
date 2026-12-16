@@ -183,7 +183,7 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
                 try:
                     from .admission import wait_agent
                     timeout = max(1,session.deadline-time.monotonic())+20 if session is not None else budget.seconds+20 if budget else 620
-                    code=wait_agent(proc,timeout,evidence)
+                    code=wait_agent(proc,timeout,evidence,server.quota_refused)
                 finally:
                     if proc.poll() is None:
                         try:

@@ -44,3 +44,18 @@ class AdmissionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"memory_stall"):
                 admission.wait_agent(proc,30,Path(tmp))
             self.assertEqual(json.loads((Path(tmp)/"agent-diagnostic.json").read_text())["category"],"resource_pressure")
+
+    def test_refused_call_stops_wait_even_if_client_retries(self):
+        from unittest.mock import Mock
+        import threading
+        import subprocess
+        event=threading.Event()
+        proc=Mock()
+        proc.wait.return_value=0
+        with tempfile.TemporaryDirectory() as tmp, patch("devpilot.admission.runtime_limit",return_value=None):
+            self.assertEqual(admission.wait_agent(proc,30,Path(tmp),event),0)
+            event.set()
+            proc.wait.side_effect=subprocess.TimeoutExpired("OpenCode",2)
+            with self.assertRaisesRegex(ValueError,"budget exhausted"):
+                admission.wait_agent(proc,30,Path(tmp),event)
+            self.assertEqual(json.loads((Path(tmp)/"agent-diagnostic.json").read_text())["category"],"budget_exhausted")

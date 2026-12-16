@@ -5,6 +5,7 @@ import os
 import socketserver
 import subprocess
 import time
+import threading
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -106,6 +107,7 @@ class Gateway(BaseHTTPRequestHandler):
             from .live import progressive
             timeout = self.server.session.reserve(obj["max_tokens"])
             if timeout is None:
+                self.server.quota_refused.set()
                 return self.reply(429, {"error":"session budget exhausted"})
             metrics = {"call":self.server.session.calls,"reserved":obj["max_tokens"]}
             started = False
@@ -182,6 +184,7 @@ class GatewayServer(socketserver.UnixStreamServer):
     def __init__(self, path, upstream_port=11434, *, inference_enabled=False, streaming_enabled=False, live_enabled=False, metrics_path=None, opencode_enabled=False, tool_policy=None, budget=None, session=None):
         if tool_policy and not (opencode_enabled and live_enabled):
             raise ValueError('tool policy requires live OpenCode')
+        self.quota_refused=threading.Event()
         self.budget=budget
         self.tool_policy=tool_policy
         if opencode_enabled and not live_enabled:
