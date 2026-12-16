@@ -1,4 +1,4 @@
-"""Local human decision tied to the exact candidate and base. No Git writes."""
+"""Local decision tied to the exact candidate and base. No Git writes."""
 from contextlib import closing
 import hashlib
 import json
@@ -31,7 +31,7 @@ def decide(state,run_id,digest,decision,note):
         db.execute("BEGIN IMMEDIATE")
         row=db.execute("SELECT status,base_sha FROM runs WHERE id=?",(run_id,)).fetchone()
         if row is None or row["status"]!="validated":
-            raise ValueError("run not eligible for human review")
+            raise ValueError("run not eligible for review")
         data=json.loads((root/"validation.json").read_text())
         actual=hashlib.sha256((root/"candidate.diff").read_bytes()).hexdigest()
         if data.get("status")!="validated" or data.get("acceptance_verified") is not True or digest!=actual or digest!=data.get("candidate_sha256"):

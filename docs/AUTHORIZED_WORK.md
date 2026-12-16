@@ -93,3 +93,7 @@ réconciliation. Le détail affiche une chronologie filtrée et les agrégats
 de transport. Les fichiers bruts events.jsonl et metrics.jsonl restent
 sur disque. Les diagnostics locaux de reprise peuvent contenir des
 informations privées et ne doivent pas apparaître dans les fiches du LAN.
+
+### Livraison automatique observée
+
+Archipel #21 a épuisé le premier budget. Après diagnostic local et reprise bornée, les six contrôles ont réussi. Le service a enregistré sa décision, publié et fusionné la PR #28 après la CI. Le commit de fusion est 0be63c8. Les rapports distinguent désormais cette décision de la validation humaine historique.

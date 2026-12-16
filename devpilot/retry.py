@@ -69,7 +69,7 @@ def retry(state, number, previous_run, digest, diagnostic):
                     or {c.get("id") for c in checks}!=expected or all(c["passed"] for c in checks)):
                 raise ValueError("failed check evidence required")
             failed=sorted(c["id"] for c in checks if not c["passed"])
-            feedback="Previous rejected run "+previous_run+"; failed checks: "+", ".join(failed)+". Human-reviewed diagnostic: "+diagnostic
+            feedback="Previous rejected run "+previous_run+"; failed checks: "+", ".join(failed)+". Local diagnostic: "+diagnostic
             db.execute("INSERT INTO queue_retries VALUES(?,?,?,?,?,?,?,?,NULL)",
                        (previous_run,number,digest,row["base"],row["policy_sha256"],
                         json.dumps(dict(row),sort_keys=True),feedback,datetime.now(timezone.utc).isoformat()))
