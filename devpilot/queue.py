@@ -91,9 +91,15 @@ def sync(state,issues):
             errors.append({"number":issue.get("number") if isinstance(issue,dict) else None,"error":str(exc)[:200]})
     with closing(db_open(state)) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        from .requalification import tables
+        tables(db)
         for old in db.execute("SELECT * FROM queue").fetchall():
             new=rows.get(old["number"])
             if old["status"] in ("running","validated","rejected","failed","done","delivery_isolated"):
+                continue
+            retired=db.execute("SELECT binding FROM requalifications WHERE number=?",(old["number"],)).fetchall()
+            if retired and (new is None or any(json.loads(r[0])["digest"]!=new[1] for r in retired)):
+                db.execute("UPDATE queue SET status='withdrawn',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL,error='requalification contract withdrawn or changed' WHERE number=?",(old["number"],))
                 continue
             if new is None:
                 db.execute("UPDATE queue SET status='withdrawn',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL WHERE number=?",(old["number"],))
