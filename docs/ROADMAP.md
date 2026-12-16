@@ -263,3 +263,7 @@ Audit distant en lecture seule des PR isolées, limité à dix entrées ; identi
 ## DA-06D.3 — PR publiée obsolète ou fermée
 
 Candidat : isolation persistante sur observation CI vérifiée `stale_base` ou `closed`, conservation de la raison et des preuves, aucune republication ni requalification automatique. Tests de transition et de discordance ajoutés. Cas avant publication et réadmission explicite à traiter séparément. CI à vérifier.
+
+## DA06D-PREPUBLICATION
+
+Candidate implementation and SQLite fixtures; CI pending. Remaining qualification: real Git fixtures, crash boundaries, concurrent CLI prepare/observe and full partial PR tests. See specification.

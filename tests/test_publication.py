@@ -172,7 +172,7 @@ class PublicationTests(unittest.TestCase):
         self.generic_binding()
         row=queue.listing(self.state)[0]
         stop=Event()
-        with patch("devpilot.delivery.approve"),patch("devpilot.publisher.publish",return_value={"pr_number":3}) as publish, \
+        with patch("devpilot.publisher.remote_main",return_value=self.base),patch("devpilot.delivery.approve"),patch("devpilot.publisher.publish",return_value={"pr_number":3}) as publish, \
              patch("devpilot.ci.inspect") as inspect,patch("devpilot.merger.merge") as merge:
             self.assertEqual(delivery.advance(self.state,row,stop)["status"],"published")
             publish.assert_called_once_with(self.state,self.id,execute=True)

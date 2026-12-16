@@ -80,6 +80,12 @@ def advance(state, row, stop):
     run_id=row["run_id"]
     if row["status"]!="validated" or not run_id or row["reservation"]!=run_id:
         raise ValueError("delivery reservation mismatch")
+    # Legacy boundary fixtures without a queue base are not production bindings.
+    if "base" in row and not stop.is_set():
+        from .prepublication import recover
+        recovered=recover(state,row,stop)
+        if recovered is not None:
+            return recovered
     approve(state,run_id)
     with closing(publication.ledger(state)) as db:
         entry=db.execute("SELECT pr_number FROM publications WHERE run_id=?",(run_id,)).fetchone()
