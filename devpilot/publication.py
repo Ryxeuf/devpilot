@@ -1,6 +1,7 @@
 """Prepare an approved patch locally; observe remote PRs. Never push or merge."""
 from contextlib import closing
 import hashlib
+import fcntl
 import json
 import os
 import re
@@ -81,6 +82,11 @@ def ledger(state):
     return db
 
 def prepare(state,run_id):
+    with (Path(state)/"publication.lock").open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        return _prepare_locked(state,run_id)
+
+def _prepare_locked(state,run_id):
     row,repo,patch,paths=approved(state,run_id)
     base=row["base_sha"]
     branch="devpilot/"+run_id
@@ -129,6 +135,11 @@ def classify(pr):
     return "ci_pending"
 
 def observe(state,run_id,number):
+    with (Path(state)/"publication.lock").open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        return _observe_locked(state,run_id,number)
+
+def _observe_locked(state,run_id,number):
     if type(number) is not int or number<1:
         raise ValueError("positive PR number required")
     row,repo,patch,paths=approved(state,run_id)
