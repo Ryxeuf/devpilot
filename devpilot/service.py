@@ -41,7 +41,8 @@ def active_publications(state,limit=10):
         rows=db.execute("""SELECT run_id,pr_number FROM publications
             WHERE pr_number IS NOT NULL AND status NOT IN ('merged','closed')
             ORDER BY run_id""").fetchall()
-    isolated={row["run_id"] for row in queue.listing(state) if row["status"]=="delivery_isolated"}
+    from .requalification import archived
+    isolated={row["run_id"] for row in queue.listing(state) if row["status"]=="delivery_isolated"} | archived(state)
     rows=[row for row in rows if row["run_id"] not in isolated]
     # Do not silently starve later publications.
     if len(rows)>limit:
@@ -51,12 +52,15 @@ def active_publications(state,limit=10):
 def isolated_observations(state, limit=10):
     """Read-only audit, separate from normal CI and never reconcile isolated runs."""
     from .merger import identity
-    isolated={row["run_id"] for row in queue.listing(state) if row["status"]=="delivery_isolated"}
+    from .requalification import archived
+    isolated={row["run_id"] for row in queue.listing(state) if row["status"]=="delivery_isolated"} | archived(state)
     if not isolated:
         return []
     from .prepublication import audit
     results=audit(state,isolated)
     isolated-={p["run_id"] for p in results}
+    retired=archived(state)
+    # Archived PRs must remain closed; reopened PRs block new delivery.
     with closing(ledger(state)) as db:
         entries=[dict(p) for p in db.execute("SELECT * FROM publications ORDER BY run_id")
                  if p["run_id"] in isolated]
@@ -71,6 +75,8 @@ def isolated_observations(state, limit=10):
             status=pr["state"]
         else:
             raise ValueError("unknown isolated PR state")
+        if p["run_id"] in retired and status!="closed":
+            raise ValueError("retired PR reopened or merged")
         results.append({"run_id":p["run_id"],"pr_number":p["pr_number"],"status":status})
     return results
 
@@ -92,7 +98,8 @@ def tick(state,*,execute_work=False,stop=None,adaptive=False,auto_deliver=False,
         snapshot=queue.sync(state,queue.fetch_issues())
         result["sync"]=snapshot
         rows=queue.listing(state)
-        if any(row["status"]=="delivery_isolated" for row in rows) and not stop.is_set():
+        from .requalification import archived, advance as requalify
+        if (any(row["status"]=="delivery_isolated" for row in rows) or archived(state)) and not stop.is_set():
             result["isolated_publications"]=isolated_observations(state)
             if any(p["status"]=="external_merge" for p in result["isolated_publications"]):
                 raise ValueError("isolated PR merged externally; manual reconciliation required")
@@ -110,6 +117,9 @@ def tick(state,*,execute_work=False,stop=None,adaptive=False,auto_deliver=False,
             if delivery["status"] not in ("published","passed","pending","merged","already_merged"):
                 result["status"]="attention"
         elif execute_work and not stop.is_set() and not snapshot["errors"]:
+            if auto_admit:
+                result["requalification"]=requalify(state,rows,stop)
+                rows=queue.listing(state)
             if auto_deliver:
                 from .contracts import admit
                 result["admission"]=admit(state,rows)
