@@ -64,7 +64,7 @@ def isolated_observations(state, limit=10):
     with closing(ledger(state)) as db:
         entries=[dict(p) for p in db.execute("SELECT * FROM publications ORDER BY run_id")
                  if p["run_id"] in isolated]
-    if len(entries)!=len(isolated) or len(entries)+len(results)>limit:
+    if len(entries)!=len(isolated) or len(entries)+len(results)-len(retired)>limit:
         raise ValueError("isolated publication audit requires manual inspection")
     for p in entries:
         pr=ci.api("pulls/"+str(p["pr_number"]))
@@ -118,6 +118,7 @@ def tick(state,*,execute_work=False,stop=None,adaptive=False,auto_deliver=False,
                 result["status"]="attention"
         elif execute_work and not stop.is_set() and not snapshot["errors"]:
             if auto_admit:
+                result["remote_writes"]=None
                 result["requalification"]=requalify(state,rows,stop)
                 rows=queue.listing(state)
             if auto_deliver:
