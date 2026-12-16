@@ -102,7 +102,11 @@ class RetryTests(unittest.TestCase):
         self.candidate.unlink()
         with self.assertRaises(ValueError):
             retry.restart_failed(self.state,5,"f"*32,self.digest)
-        self.assertEqual(retry.restart_failed(self.state,5,self.run,self.digest)["status"],"ready")
+        for value in ("", "a\nb", "a"*1001, False):
+            with self.assertRaises(ValueError):
+                retry.restart_failed(self.state,5,self.run,self.digest,guidance=value)
+        self.assertEqual(retry.restart_failed(self.state,5,self.run,self.digest,guidance="Preserve duplicates.")["status"],"ready")
+        self.assertIn("Preserve duplicates.",retry.history(self.state)[0]["diagnostic"])
         self.assertEqual(json.loads(retry.history(self.state)[0]["previous_snapshot"])["status"],"failed")
         with self.assertRaises(ValueError):
             retry.restart_failed(self.state,5,self.run,self.digest)

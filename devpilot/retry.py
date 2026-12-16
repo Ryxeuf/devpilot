@@ -98,8 +98,11 @@ def history(state):
         return [dict(r) for r in db.execute("SELECT * FROM queue_retries ORDER BY authorized_at")]
 
 
-def restart_failed(state, number, previous_run, digest):
+def restart_failed(state, number, previous_run, digest, *, guidance=None):
     """Authorize exactly one new reservation after a terminal infrastructure failure."""
+    if guidance is not None and (not isinstance(guidance,str) or not guidance.strip()
+            or len(guidance.encode())>1000 or any(not c.isprintable() for c in guidance)):
+        raise ValueError("local guidance must be one printable line up to 1000 bytes")
     import fcntl
     from . import queue
     from .lifecycle import remote_main
@@ -138,6 +141,8 @@ def restart_failed(state, number, previous_run, digest):
                     or (evidence/"candidate.diff").exists()):
                 raise ValueError("missing or ambiguous evidence")
             feedback="Fresh attempt after terminal failure. Use the original contract."
+            if guidance:
+                feedback+=" Local diagnostic: "+guidance
             from .repair_diagnostics import DUPLICATE, duplicate_evidence
             for index in range(1,4):
                 result=evidence/f"attempt-{index:02d}"/"validation.json"

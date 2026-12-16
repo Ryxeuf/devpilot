@@ -156,7 +156,7 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
         thread=threading.Thread(target=server.serve_forever,daemon=True)
         thread.start()
         prompt="Modify only these existing files: "+json.dumps(ticket["allowed_paths"])+". Do not execute commands. Task: "+ticket["objective"]+"\nAcceptance criteria: "+json.dumps(ticket["acceptance_criteria"],ensure_ascii=True)
-        prompt += "\nUse targeted grep and short reads around relevant symbols; avoid reading entire large files or historical documentation. Make small edits using actual tool calls, not textual tool-call markup. Append a concise trace if requested. Do not execute shell commands."
+        prompt += "\nUse targeted grep and short reads around relevant symbols; avoid reading entire large files or historical documentation. Make small edits using actual tool calls, not textual tool-call markup. Append a concise trace if requested. All edited files MUST end with a newline. Preserve the final newline in each edit, including Markdown. No trailing spaces. Do not execute shell commands."
         references=reference_paths(ticket,workspace)
         if references:
             prompt += "\nRead-only references relative to /workspace. Use these exact paths if needed: "+json.dumps(references)

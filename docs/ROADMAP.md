@@ -194,3 +194,7 @@ saturation volontaire du poste. Voir AUTHORIZED_WORK.md.
 
 16 décembre — Indice fixe en cas de double déclaration, sans élargissement
 des conditions de réparation. 298 tests passés, git diff --check propre.
+
+16 décembre — Réconciliation automatique réelle et lien de reprise vérifiés
+sur #20. 298 tests passés avec les cas de diagnostic local, git diff --check
+propre. La seconde tentative indépendante a été refusée avant validation.
