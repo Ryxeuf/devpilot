@@ -179,7 +179,7 @@ def main():
                 result=q.authorize(args.state_dir,args.number,args.digest,args.repo,args.base,args.check_policy)
             elif args.action=="restart-failed":
                 from .retry import restart_failed
-                result=restart_failed(args.state_dir,args.number,args.previous_run,args.digest)
+                result=restart_failed(args.state_dir,args.number,args.previous_run,args.digest,guidance=args.diagnostic)
             elif args.action=="retry":
                 from .retry import retry
                 result=retry(args.state_dir,args.number,args.previous_run,args.digest,args.diagnostic)

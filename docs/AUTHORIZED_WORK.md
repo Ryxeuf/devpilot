@@ -53,3 +53,22 @@ groupe isolé à 60 % de swap, 5 % de pression ou moins de 4 Gio disponibles.
 La mesure PSI est facultative si le noyau ne l'expose pas. L'arrêt ne décharge
 pas un modèle partagé, et un appel amont déjà parti peut se terminer.
 Ce dispositif ne garantit pas une limite de mémoire physique à Ollama.
+
+## Reprise réelle du 16 décembre
+
+Le premier run #20 a terminé failed en 195,68 s. Réconciliation automatique
+confirmée dans les deux bases, sans reprise implicite. La commande dédiée
+restart-failed a ensuite lié 54ad8ef2e0bf43ccb5e39a624c42dd17 à
+cc6537ce101042e1a6bd3a0fce589300 sans supprimer les preuves.
+Le second run a réalisé sept appels. Le contrôle de diff a refusé la trace
+Markdown sans retour à la ligne final. Le diagnostic de génération completed
+ne signifie donc pas que le candidat est valide. La lecture du code montre
+aussi une déduplication incorrecte des mesures et une éviction par valeur.
+
+Le prompt précise désormais la contrainte de fin de fichier. La CLI
+restart-failed accepte en complément --diagnostic, une seule ligne locale
+imprimable de 1000 octets au maximum. Cette indication est archivée dans
+queue_retries puis transmise comme contexte de tâche au prochain essai.
+Ne jamais y mettre de secret ou copier de texte distant. Aucune saisie
+libre ajoutée au formulaire web. Ni correction silencieuse des fichiers
+produits ni exécution de texte. Toutes les contraintes sont conservées.
