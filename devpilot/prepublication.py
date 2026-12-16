@@ -34,7 +34,11 @@ def recover(state, binding, stop):
         with closing(publication.ledger(state)) as db:
             p=db.execute("SELECT * FROM publications WHERE run_id=?",(run,)).fetchone()
         if p and p["pr_number"] is not None:
-            return None
+            with closing(publication.ledger(state)) as db,db:
+                tables(db)
+                saved=db.execute("SELECT evidence FROM prepublication_isolation WHERE run_id=?",(run,)).fetchone()
+            if not saved:
+                return None
         base=publisher.remote_main()
         if not re.fullmatch("[a-f0-9]{40}",base):
             raise ValueError("invalid remote base")
@@ -50,7 +54,7 @@ def recover(state, binding, stop):
         data=json.loads((Path(state)/"runs"/run/"validation.json").read_text())
         if data.get("diff_check") is not True:
             raise ValueError("diff verification missing")
-        _,repo,patch,_=publication.checked_evidence(state,run,row,data["candidate_sha256"])
+        _,repo,patch,_=publication.approved(state,run) if prior else publication.checked_evidence(state,run,row,data["candidate_sha256"])
         verified=publisher.verify_ticket(state,run)
         if registry.load(verified["policy_path"],repo,row["base_sha"],json.loads(row["ticket_json"])).digest!=verified["policy_sha256"]:
             raise ValueError("policy changed")
@@ -65,6 +69,8 @@ def recover(state, binding, stop):
         elif ref or number:
             raise ValueError("unregistered remote publication")
         pr=None
+        if p and p["pr_number"] is not None and number!=p["pr_number"]:
+            raise ValueError("persisted partial PR identity changed")
         if number:
             pr=ci.api("pulls/"+str(number))
             merger.identity(pr,dict(p,pr_number=number))
