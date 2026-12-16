@@ -78,7 +78,7 @@ def overview(data):
     cards=(("Tickets terminés",str(sum(x["status"]=="done" for x in q))+"/"+str(len(q))),
            ("Runs chargés",len(runs)),("Runs marqués running",sum(x["status"]=="running" for x in runs)),
            ("Publications chargées",len(pubs)))
-    body='<section class="card"><div class="record-top"><h3>Dernière observation du superviseur</h3>'+pill(service.get("status"))+'</div>'+metadata([("Cycle terminé",service.get("finished_at")),("Exécution",service.get("execution_enabled")),("Écritures distantes",service.get("remote_writes"))])+'</section>'
+    body='<section class="card"><div class="record-top"><h3>Dernière observation du superviseur</h3>'+pill(service.get("status"))+'</div>'+metadata([("Cycle terminé",service.get("finished_at")),("Exécution",service.get("execution_enabled")),("Livraison automatique",service.get("automatic_delivery")),("Écritures distantes",service.get("remote_writes"))])+'</section>'
     body+='<p class="muted">Compteurs sur les enregistrements chargés (200 maximum par type). Un statut running ne prouve pas que le processus est actif.</p><div class="cards">'+''.join('<section class="card"><small>'+e(k)+'</small><div class="number">'+e(v)+'</div></section>' for k,v in cards)+'</div>'
     alerts=[x for x in q if x["status"] in ("failed","rejected","withdrawn")]
     if alerts:

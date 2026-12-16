@@ -59,3 +59,15 @@ class ServiceTests(unittest.TestCase):
     def test_invalid_interval(self):
         with self.assertRaises(ValueError):
             service.serve(self.state,interval=1)
+
+    def test_automatic_delivery_requires_opt_in(self):
+        for options in ({},{"execute_work":True},{"adaptive":True}):
+            with self.assertRaises(ValueError):
+                service.once(self.state,auto_deliver=True,**options)
+
+    def test_delivery_precedes_next_dispatch(self):
+        self.listing.return_value=[dict(number=20,status="validated")]
+        with patch("devpilot.planning.refresh"),patch("devpilot.delivery.advance",return_value=dict(status="merged",remote_writes=True)):
+            result=service.once(self.state,auto_deliver=True,adaptive=True,execute_work=True)
+        self.dispatch.assert_not_called()
+        self.assertTrue(result["remote_writes"])

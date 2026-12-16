@@ -34,3 +34,17 @@ d'une nouvelle installation reste l'observation. Voir [conditions de départ
 et incidents](AUTHORIZED_WORK.md). Un échec terminal de la réservation exacte
 est maintenant réconcilié dans le cycle qui l'a lancé. Les réservations
 orphelines ou ambiguës restent soumises à récupération explicite.
+
+## Livraison automatique du 16 décembre 2026
+
+À la demande explicite du propriétaire, le complément automatic-delivery.conf
+remplace authorized-work.conf sur le poste. --auto-deliver exige --execute-work
+et --adaptive. Sans ces options le mode d'observation reste disponible.
+Le superviseur traite en priorité le premier candidat validated avant tout
+nouveau départ. Un cycle vérifie et publie le candidat. Un cycle ultérieur
+observe la CI puis appelle la fusion contrôlée et la réconciliation. Aucun
+nouvel essai du modèle sur échec ni contournement de la protection de main.
+Une réservation ambiguë ou un instantané invalide bloque la livraison.
+Un incident durant une écriture distante peut laisser remote_writes inconnu.
+Arrêt réversible par retrait du complément de livraison puis rechargement
+systemd et redémarrage du service hors exécution.
