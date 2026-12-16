@@ -18,3 +18,27 @@ Voir [travail autorisé](AUTHORIZED_WORK.md). Un ticket nouvellement importé
 reste pending. Si main avance, une nouvelle base et des contrôles revus
 sont nécessaires. L'ordonnancement ne peut pas promouvoir seul le cadrage
 et ne valide jamais une dépendance sur la seule foi d'un diff local.
+
+## Admission de contrats préparés sans action humaine
+
+En mode --auto-deliver uniquement, le superviseur cherche dans le répertoire
+privé authorizations de l'état un fichier archipel-N.json pour un ticket
+pending dont toutes les dépendances sont terminées. Le nom N est le numéro
+GitHub. Répertoire 0700, fichier régulier 0600 appartenant au compte local,
+sans lien symbolique. Six champs obligatoires, aucune clé supplémentaire.
+
+- number, entier correspondant exactement au numéro
+- ticket_sha256, digest canonique du contrat importé
+- repo, chemin absolu de la copie Git
+- base, commit de 40 caractères identique à main distant et disponible localement
+- policy_path, chemin absolu du registre privé des contrôles
+- policy_sha256, empreinte SHA256 du contenu exact de la politique
+
+L'admission vérifie l'empreinte dans la transaction d'autorisation avant
+de passer à ready. Le dispatcher revalide le contrat et la politique.
+Les tickets déjà terminés, en échec ou rejetés ne sont jamais réactivés.
+Les nouveaux tickets sans contrat local restent en attente. Un contrat modifié
+ou une base avancée exige une nouvelle préparation. Un fichier conservé
+autorise la même enveloppe si elle est retirée puis réintroduite à base
+identique avant exécution. Retirer le fichier empêche les admissions futures
+mais ne révoque pas une autorisation déjà enregistrée dans SQLite.

@@ -107,7 +107,7 @@ def listing(state):
     with closing(db_open(state)) as db, db:
         return [dict(r) for r in db.execute("SELECT * FROM queue ORDER BY priority DESC,number")]
 
-def authorize(state,number,digest,repo,base,policy_path=None):
+def authorize(state,number,digest,repo,base,policy_path=None,*,expected_policy=None):
     from .worker import git
     repo=Path(repo).resolve(strict=True)
     if not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}",base) or git(repo,"rev-parse","--verify",base+"^{commit}")!=base:
@@ -129,6 +129,8 @@ def authorize(state,number,digest,repo,base,policy_path=None):
             policy_path=str(Path(policy_path).absolute())
         elif policy_path is not None:
             raise ValueError("policy requires local-registry profile")
+        if expected_policy is not None and policy_digest!=expected_policy:
+            raise ValueError("policy differs from local authorization")
         cur=db.execute("UPDATE queue SET status='ready',repo=?,base=?,policy_path=?,policy_sha256=?,reservation=NULL,error=NULL WHERE number=? AND digest=? AND status='pending'",
                        (str(repo),base,policy_path,policy_digest,number,digest))
         if cur.rowcount!=1:
