@@ -7,7 +7,7 @@ from urllib.parse import parse_qs
 
 GROUPS=(("À traiter",("pending","ready","observed")),
         ("En cours",("running",)),("À examiner",("validated",)),
-        ("Terminés",("done",)),("À surveiller",("rejected","failed","withdrawn")))
+        ("Terminés",("done",)),("À surveiller",("rejected","failed","withdrawn","delivery_isolated")))
 
 def filters(query):
     if len(query)>1024:
