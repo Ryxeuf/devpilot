@@ -208,3 +208,10 @@ correction et git diff --check propre. Voir AUTHORIZED_WORK.md.
 locaux réussis et git diff --check propre. Refus et fin normale du dernier
 appel autorisé testés sur socket avec amont simulé, attente simulée.
 Les mesures de la campagne en cours précèdent ce changement.
+
+16 décembre — [Campagne réelle de 15 essais](QUALIFICATION-2026-12-16.md),
+12 succès, 300 tests unitaires et d'intégration réussis, git diff --check
+propre. Prochaine décision humaine sur le candidat #20 avant publication.
+PR Archipel #25 et #26 en attente pour préserver la base. Le lancement
+séquentiel est actif, le passage entre bases et la publication sans intervention
+ne sont pas qualifiés. Les autres projets restent en observation.
