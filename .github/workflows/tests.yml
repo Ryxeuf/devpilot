@@ -23,5 +23,20 @@ jobs:
           fi
           command -v bwrap
           bwrap --unshare-user --ro-bind / / -- /bin/true
+      - name: Verify actual DevPilot sandbox runtime
+        run: |
+          python3 - <<'PY'
+          import tempfile
+          from pathlib import Path
+          from devpilot.m2_profile import run_check
+          with tempfile.TemporaryDirectory() as tmp:
+              root = Path(tmp)
+              workspace = root / "workspace"
+              workspace.mkdir()
+              log = root / "probe.log"
+              result = run_check(workspace, ("/usr/bin/python3", "-B", "-c", "print('sandbox runtime OK')"), log, cwd="/workspace", detailed=True)
+              print(log.read_text())
+              assert result["passed"], result
+          PY
       - run: python3 -m unittest discover -s tests -v
       - run: git diff --check "${{ github.event.pull_request.base.sha }}" HEAD
