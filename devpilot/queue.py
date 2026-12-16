@@ -172,6 +172,8 @@ def _dispatch(state, *, adaptive=False):
                     raise ValueError("policy digest changed")
                 if "inference" in policy.data:
                     budget=Budget.from_policy(policy.data["inference"])
+                from .auto_admission import guard
+                guard(state, dict(row))
                 options={"policy_path":row["policy_path"],"expected_policy_sha256":row["policy_sha256"]}
             except (OSError,ValueError) as exc:
                 db.execute("UPDATE queue SET status='pending',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL,error=? WHERE number=?",(str(exc)[:2000],row["number"]))

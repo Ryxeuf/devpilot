@@ -66,6 +66,8 @@ def verify_ticket(state,run_id):
     matches=[parse_issue(issue) for issue in fetch_issues() if issue["number"]==row["number"]]
     if len(matches)!=1 or matches[0][1]!=row["digest"]:
         raise ValueError("remote ticket withdrawn or changed")
+    from .auto_admission import guard
+    guard(state, dict(row))
     return row
 
 def verify_commit(repo,commit,base,patch):

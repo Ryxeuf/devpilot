@@ -63,6 +63,7 @@ def main():
     service.add_argument("--state-dir",required=True,type=state_path)
     service.add_argument("--interval",type=int,default=60)
     service.add_argument("--auto-deliver",action="store_true",help="Publish validated Archipel registry candidates and merge after protected CI")
+    service.add_argument("--auto-admit",action="store_true",help="Qualify and admit trusted Archipel tickets")
     service.add_argument("--adaptive",action="store_true",help="Gate local registry jobs on host resources and cache framing issues")
     service.add_argument("--execute-work",action="store_true",help="Execute already locally authorized tickets")
     projects=sub.add_parser("projects",help="Local project registry and observation-only imports")
@@ -116,8 +117,8 @@ def main():
         from .service import once,serve,status,ERRORS
         try:
             if args.action=="run":
-                return serve(args.state_dir,interval=args.interval,execute_work=args.execute_work,adaptive=args.adaptive,auto_deliver=args.auto_deliver)
-            result=status(args.state_dir) if args.action=="status" else once(args.state_dir,execute_work=args.execute_work,adaptive=args.adaptive,auto_deliver=args.auto_deliver)
+                return serve(args.state_dir,interval=args.interval,execute_work=args.execute_work,adaptive=args.adaptive,auto_deliver=args.auto_deliver,auto_admit=args.auto_admit)
+            result=status(args.state_dir) if args.action=="status" else once(args.state_dir,execute_work=args.execute_work,adaptive=args.adaptive,auto_deliver=args.auto_deliver,auto_admit=args.auto_admit)
             print(json.dumps(result,indent=2))
             return 1 if result.get("status")=="blocked" else 0
         except ERRORS as exc:
