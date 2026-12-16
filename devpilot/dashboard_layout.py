@@ -80,7 +80,7 @@ def overview(data):
            ("Publications chargées",len(pubs)))
     body='<section class="card"><div class="record-top"><h3>Dernière observation du superviseur</h3>'+pill(service.get("status"))+'</div>'+metadata([("Cycle terminé",service.get("finished_at")),("Exécution",service.get("execution_enabled")),("Livraison automatique",service.get("automatic_delivery")),("Écritures distantes",service.get("remote_writes"))])+'</section>'
     body+='<p class="muted">Compteurs sur les enregistrements chargés (200 maximum par type). Un statut running ne prouve pas que le processus est actif.</p><div class="cards">'+''.join('<section class="card"><small>'+e(k)+'</small><div class="number">'+e(v)+'</div></section>' for k,v in cards)+'</div>'
-    alerts=[x for x in q if x["status"] in ("failed","rejected","withdrawn")]
+    alerts=[x for x in q if x["status"] in ("failed","rejected","withdrawn","delivery_isolated")]
     if alerts:
         body+='<p class="notice">'+str(len(alerts))+' ticket(s) à surveiller. <a href="/projects/archipel">Consulter le backlog</a>.</p>'
     body+=heading("Exécutions récentes","/runs","Toutes les exécutions")+runs_panel(runs[:4])
