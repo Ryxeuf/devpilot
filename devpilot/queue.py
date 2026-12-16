@@ -93,7 +93,7 @@ def sync(state,issues):
         db.execute("BEGIN IMMEDIATE")
         for old in db.execute("SELECT * FROM queue").fetchall():
             new=rows.get(old["number"])
-            if old["status"] in ("running","validated","rejected","failed","done"):
+            if old["status"] in ("running","validated","rejected","failed","done","delivery_isolated"):
                 continue
             if new is None:
                 db.execute("UPDATE queue SET status='withdrawn',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL WHERE number=?",(old["number"],))
