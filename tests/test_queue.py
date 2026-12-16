@@ -193,3 +193,17 @@ class QueueTests(unittest.TestCase):
             row=queue.listing(self.state)[0]
             self.assertEqual(row["status"],"ready")
             self.assertIsNone(row["reservation"])
+
+    def test_pinned_authorization_checks_digest_before_ready(self):
+        from types import SimpleNamespace
+        self.generic_ticket()
+        queue.sync(self.state,[self.issue()])
+        digest=queue.listing(self.state)[0]["digest"]
+        base="a"*40
+        with patch("devpilot.worker.git",side_effect=[base,str(self.state),base,str(self.state)]), \
+             patch("devpilot.registry.load",return_value=SimpleNamespace(digest="b"*64)):
+            with self.assertRaisesRegex(ValueError,"differs from local"):
+                queue.authorize(self.state,1,digest,self.state,base,"policy",expected_policy="c"*64)
+            self.assertEqual(queue.listing(self.state)[0]["status"],"pending")
+            queue.authorize(self.state,1,digest,self.state,base,"policy",expected_policy="b"*64)
+            self.assertEqual(queue.listing(self.state)[0]["status"],"ready")

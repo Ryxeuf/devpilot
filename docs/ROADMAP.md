@@ -220,3 +220,11 @@ ne sont pas qualifiés. Les autres projets restent en observation.
 protégée. 304 tests locaux réussis et git diff --check propre. Tests sur bases
 temporaires et GitHub simulé pour les transitions, le refus sur preuve invalide,
 l'arrêt et la priorité de livraison. Qualification sur un nouveau ticket à suivre.
+
+16 décembre — #43 fusionnée, mode automatique actif sur Archipel. #21
+a atteint la limite de 16 appels après plusieurs erreurs de correspondance
+dans play.html. Arrêt rapide et réconciliation vérifiés en production.
+Reprise guidée avec repères courts. Admission depuis contrats locaux privés
+préparée pour le ticket suivant. Tests locaux sur digest, dépendances,
+type de fichier et base. Aucun assouplissement du registre.
+309 tests passés, git diff --check propre. Autorisation atomique vérifiée sur base temporaire.

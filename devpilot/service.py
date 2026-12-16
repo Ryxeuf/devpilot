@@ -75,6 +75,9 @@ def tick(state,*,execute_work=False,stop=None,adaptive=False,auto_deliver=False)
             if delivery["status"] not in ("published","passed","pending","merged","already_merged"):
                 result["status"]="attention"
         elif execute_work and not stop.is_set() and not snapshot["errors"]:
+            if auto_deliver:
+                from .contracts import admit
+                result["admission"]=admit(state,rows)
             result["queue"]=queue.dispatch(state,adaptive=True) if adaptive else queue.dispatch(state)
             if result["queue"]["status"] in ("rejected","reauthorize","failed"):
                 result["status"]="attention"
