@@ -259,3 +259,7 @@ PR #58 fusionnée. Statut queue `delivery_isolated` distinct des échecs worker,
 ### Complément PR #59
 
 Audit distant en lecture seule des PR isolées, limité à dix entrées ; identité PR vérifiée, fusion externe ou audit incertain bloque le dispatch sans promotion ni écriture distante. Test de dispatch réel SQLite avec worker, réseau et contrôles externes simulés : ticket indépendant exécuté, dépendant prioritaire non réservé. CI de la première version réussie (#28), nouvelle version à qualifier. Limite : au-delà de dix isolations, intervention manuelle ; aucun mécanisme de désisolation automatique.
+
+## DA-06D.3 — PR publiée obsolète ou fermée
+
+Candidat : isolation persistante sur observation CI vérifiée `stale_base` ou `closed`, conservation de la raison et des preuves, aucune republication ni requalification automatique. Tests de transition et de discordance ajoutés. Cas avant publication et réadmission explicite à traiter séparément. CI à vérifier.
