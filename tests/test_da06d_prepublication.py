@@ -28,6 +28,7 @@ class PrepublicationTests(unittest.TestCase):
         path=self.state/"runs"/self.run
         path.mkdir(parents=True)
         (path/"validation.json").write_text(json.dumps(dict(diff_check=True,candidate_sha256="digest")))
+        self.real_verify_commit=pre.publisher.verify_commit
         stack=ExitStack()
         self.addCleanup(stack.close)
         for name,value in (("publisher.remote_main","d"*40),("publication.checked_evidence",({},Path("repo"),b"patch",[])),("publisher.verify_ticket",self.binding),("registry.load",SimpleNamespace(digest="approved")),("publisher.verify_commit",None),("snapshot",(None,None))):
@@ -197,9 +198,6 @@ class PrepublicationTests(unittest.TestCase):
         self.prepare()
         # Real Git ref lookup and tree verification; only GitHub PR API is simulated.
         self.snapshot.side_effect=lambda r,b:(pre.publisher.remote_branch(r,b),None)
-        from devpilot.publisher import verify_commit
-        # Recover original implementation from the mock's wrapped target via a fresh module lookup is unnecessary:
-        # the original function is captured by the test fixture before patching.
         self.verify_commit.side_effect=self.real_verify_commit
         self.assertEqual(self.recover()["status"],"delivery_isolated")
         self.assertEqual(git("ls-remote","--heads","origin","refs/heads/"+self.branch).split()[0],self.commit)
