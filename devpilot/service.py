@@ -59,6 +59,8 @@ def isolated_observations(state, limit=10):
     from .prepublication import audit
     results=audit(state,isolated)
     isolated-={p["run_id"] for p in results}
+    retired=archived(state)
+    # Archived PRs must remain closed; reopened PRs block new delivery.
     with closing(ledger(state)) as db:
         entries=[dict(p) for p in db.execute("SELECT * FROM publications ORDER BY run_id")
                  if p["run_id"] in isolated]
@@ -73,6 +75,8 @@ def isolated_observations(state, limit=10):
             status=pr["state"]
         else:
             raise ValueError("unknown isolated PR state")
+        if p["run_id"] in retired and status!="closed":
+            raise ValueError("retired PR reopened or merged")
         results.append({"run_id":p["run_id"],"pr_number":p["pr_number"],"status":status})
     return results
 
