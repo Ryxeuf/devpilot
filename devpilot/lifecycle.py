@@ -1,9 +1,11 @@
 """Read-only remote reconciliation; no automatic push, merge or issue mutation."""
 from contextlib import closing
+import fcntl
+from pathlib import Path
 import json
 import re
 import subprocess
-from .publication import approved, ledger, git, observe
+from .publication import approved, ledger, git, _observe_locked as observe
 from .queue import REPO, db_open
 
 def remote_main():
@@ -34,12 +36,19 @@ def plan(state,run_id):
                               "--body","Approved local run: "+run_id]}
 
 def reconcile(state,run_id,number):
+    with (Path(state)/"publication.lock").open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        return _reconcile_locked(state,run_id,number)
+
+def _reconcile_locked(state,run_id,number):
     result=observe(state,run_id,number)
     if result["status"]!="merged":
         return dict(result,queue_done=False)
     with closing(ledger(state)) as db, db:
         p=db.execute("SELECT * FROM publications WHERE run_id=?",(run_id,)).fetchone()
         pr=json.loads(p["observation"])
+    from .merge_intent import require
+    require(state,dict(p))
     merge=(pr.get("mergeCommit") or {}).get("oid")
     if not isinstance(merge,str) or not re.fullmatch(r"[a-f0-9]{40}",merge):
         raise ValueError("missing merge commit evidence")
