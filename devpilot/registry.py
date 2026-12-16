@@ -112,6 +112,10 @@ class Policy:
                 from .repair_diagnostics import classify
                 category=classify(outcome,log,spec["script"],name in self.data["repair"]["assertion_checks"])
                 results.append({"id":name,**outcome,"category":category,"duration_seconds":round(time.monotonic()-start,6)})
+                if category=="assertion":
+                    from .repair_diagnostics import syntax_hint
+                    if syntax_hint(log):
+                        results[-1]["hint"]="duplicate_declaration"
             else:
                 passed=run_check(workspace,cmd,log,timeout=spec["timeout"],cwd="/workspace")
                 results.append({"id":name,"passed":passed,"duration_seconds":round(time.monotonic()-start,6)})
