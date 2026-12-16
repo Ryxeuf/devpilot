@@ -36,9 +36,15 @@ def approve(state, run_id):
 
 
 def isolate_failed(state, row, observation):
-    """Persist only a verified, definitive CI failure; never retry or write remotely."""
+    return isolate_terminal(state, row, observation, allow_obsolete=False)
+
+
+def isolate_terminal(state, row, observation, *, allow_obsolete=True):
+    """Persist a verified terminal delivery observation without remote writes."""
+    status=observation.get("status")
+    obsolete=allow_obsolete and status in ("stale_base","closed")
     checks=observation.get("checks", [])
-    if (observation.get("status")!="failed" or not checks
+    if not obsolete and (status!="failed" or not checks
             or not any(c.get("category")=="failed" and c.get("conclusion")=="failure" for c in checks)
             or any(c.get("category") not in ("passed","failed") for c in checks)):
         return False
@@ -50,7 +56,7 @@ def isolate_failed(state, row, observation):
                 or observation.get("pr_number")!=p["pr_number"]
                 or observation.get("commit")!=p["commit_sha"]
                 or p["branch"]!="devpilot/"+run or p["base_sha"]!=row["base"]
-                or saved["status"]!="failed" or saved["pr_number"]!=p["pr_number"]
+                or saved["status"]!=status or saved["pr_number"]!=p["pr_number"]
                 or saved["commit_sha"]!=p["commit_sha"]
                 or json.loads(saved["snapshot"])!=observation):
             raise ValueError("CI isolation identity mismatch")
@@ -66,7 +72,7 @@ def isolate_failed(state, row, observation):
             if current["status"]!="validated":
                 raise ValueError("CI isolation requires validated queue entry")
             db.execute("UPDATE queue SET status='delivery_isolated',error=? WHERE number=?",
-                       ("Required CI failed; isolated PR #"+str(p["pr_number"]),row["number"]))
+                       ("Delivery "+status+"; isolated PR #"+str(p["pr_number"]),row["number"]))
     return True
 
 
@@ -85,6 +91,6 @@ def advance(state, row, stop):
     observation=ci.inspect(state,run_id)
     if observation["status"] in ("passed","merged") and not stop.is_set():
         return merger.merge(state,run_id,execute=True)
-    if not stop.is_set() and isolate_failed(state,row,observation):
+    if not stop.is_set() and isolate_terminal(state,row,observation):
         return {"status":"delivery_isolated","run_id":run_id,"remote_writes":False}
     return {"status":observation["status"],"run_id":run_id,"remote_writes":False}
