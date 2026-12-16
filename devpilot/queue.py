@@ -251,7 +251,7 @@ def drain(state,limit=5):
     return {"status":"limit","results":results}
 
 
-def recover(state,number):
+def recover(state,number,*,expected_run=None):
     """Manual recovery only; never retry automatically or infer a missing run."""
     root=Path(state)
     with queue_lock(root):
@@ -266,6 +266,8 @@ def recover(state,number):
                 if not row or not row["reservation"]:
                     raise ValueError("no recoverable reservation")
                 reserved=row["reservation"]
+                if expected_run is not None and reserved!=expected_run:
+                    raise ValueError("stale recovery form")
                 run=None
                 if (root/"runs.sqlite3").is_file():
                     with closing(sqlite3.connect(root/"runs.sqlite3")) as runs:

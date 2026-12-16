@@ -174,3 +174,7 @@ administration des incidents et découpage PERF-01 avant reprise.
 16 décembre 2026 — [Budgets locaux](INFERENCE.md) et laboratoire de transport
 simulé disponibles. Reste à qualifier le modèle en isolation sur les trois
 profils avant tout changement des défauts ou reprise de PERF-01.
+
+16 décembre — Laboratoire Bubblewrap et incidents supervisés, 290 tests passés,
+git diff --check propre. Six premiers essais réussis. Comparaison étendue
+en cours. Suite prévue pour la régulation des ressources et le travail autorisé.

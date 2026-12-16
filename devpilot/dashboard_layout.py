@@ -67,7 +67,7 @@ def publications_panel(pubs):
     from .dashboard import e,pill,link_run
     body='<div class="record-list">'
     for pub in pubs:
-        body+='<article class="record"><div class="record-top"><h3>PR '+e(pub["pr_number"])+'</h3>'+pill(pub["status"])+'</div><p>Run '+link_run(pub["run_id"])+' · CI '+pill(pub.get("ci"))+'</p>'+metadata([("Commit",pub["commit_sha"][:12]),("Observation",pub.get("observed_at"))])+'</article>'
+        body+='<article class="record"><div class="record-top"><h3>PR '+e(pub["pr_number"])+'</h3>'+"Registre historique "+pill(pub["status"])+'</div><p>Run '+link_run(pub["run_id"])+' · Dernière CI '+pill(pub.get("ci"))+'</p>'+metadata([("Commit",pub["commit_sha"][:12]),("Observation",pub.get("observed_at"))])+'</article>'
     return body+('</div>' if pubs else '<p class="muted">Aucune publication enregistrée.</p></div>')
 
 def overview(data):

@@ -86,3 +86,23 @@ class RetryTests(unittest.TestCase):
         self.assertEqual(retry.history(self.state)[0]["next_run"],result["run_id"])
         self.assertEqual(worker.call_args.kwargs["retry_context"]["previous_run"],self.run)
         self.assertIn("Use explicit type validation",worker.call_args.kwargs["retry_context"]["diagnostic"])
+
+    def test_restart_failed_requires_distinct_evidence(self):
+        with closing(queue.db_open(self.state)) as db, db:
+            db.execute("UPDATE queue SET status='failed'")
+        with closing(sqlite3.connect(self.state/"runs.sqlite3")) as db, db:
+            db.execute("ALTER TABLE runs ADD COLUMN finished_at")
+            db.execute("ALTER TABLE runs ADD COLUMN ticket_id")
+            db.execute("UPDATE runs SET status='failed',finished_at='now',ticket_id=?",(self.ticket["id"],))
+        with self.assertRaises(ValueError):
+            self.authorize()
+        with self.assertRaisesRegex(ValueError,"ambiguous"):
+            retry.restart_failed(self.state,5,self.run,self.digest)
+        self.validation.unlink()
+        self.candidate.unlink()
+        with self.assertRaises(ValueError):
+            retry.restart_failed(self.state,5,"f"*32,self.digest)
+        self.assertEqual(retry.restart_failed(self.state,5,self.run,self.digest)["status"],"ready")
+        self.assertEqual(json.loads(retry.history(self.state)[0]["previous_snapshot"])["status"],"failed")
+        with self.assertRaises(ValueError):
+            retry.restart_failed(self.state,5,self.run,self.digest)
