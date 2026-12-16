@@ -80,6 +80,8 @@ class PublisherTests(unittest.TestCase):
         result=p.publish(self.state,self.run,execute=True)
         self.assertEqual(result["status"],"ci_pending")
         self.assertIn("--draft",self.create.call_args.args[0])
+        args=self.create.call_args.args[0]
+        self.assertEqual(args[args.index("--body")+1],"Validated local run: "+self.run+"\nCloses #2")
         self.assertIn("--force-with-lease=refs/heads/"+self.branch+":",self.git.call_args.args)
         self.observe.assert_called_once_with(self.state,self.run,3)
 

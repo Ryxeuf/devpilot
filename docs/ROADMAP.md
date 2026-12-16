@@ -232,3 +232,15 @@ type de fichier et base. Aucun assouplissement du registre.
 ### Livraison automatique observée
 
 Archipel #21 a épuisé le premier budget. Après diagnostic local et reprise bornée, les six contrôles ont réussi. Le service a enregistré sa décision, publié et fusionné la PR #28 après la CI. Le commit de fusion est 0be63c8. Les rapports distinguent désormais cette décision de la validation humaine historique.
+
+### Fermeture liée à la fusion — 16 décembre 2026
+
+Le service a admis Archipel #22 sur a0cd53c, validé ses huit contrôles,
+créé la PR #30 et confirmé sa fusion 886b43f après CI. La file locale
+a enregistré done. Les PR précédentes utilisaient Refs, ce qui laissait
+les tickets ouverts sur GitHub. Les nouvelles PR du publieur contiennent
+Closes suivi du seul numéro vérifié dans la file. GitHub traite cette
+liaison lors de la fusion dans la branche par défaut, selon la configuration
+du dépôt. Une PR antérieure reste inchangée. Aucun appel de fermeture
+direct depuis le service. La confirmation locale de fusion et la présence
+du commit dans main restent obligatoires pour passer à done.
