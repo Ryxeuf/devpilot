@@ -104,6 +104,16 @@ class RequalificationTests(unittest.TestCase):
                 self.advance()
         self.assertEqual(rq.archived(self.state),set())
 
+    def test_archives_do_not_exhaust_active_cap(self):
+        from devpilot import service
+        for i in range(12):
+            run=format(i+1,"032x")
+            self.seed(run)
+            with closing(queue.db_open(self.state)) as db,db:
+                db.execute("UPDATE queue SET number=?",(i+1,))
+            self.advance()
+        self.assertEqual(len(service.isolated_observations(self.state,limit=1)),12)
+
     def test_transaction_rollback(self):
         with closing(queue.db_open(self.state)) as db,db:
             db.execute("CREATE TRIGGER interrupt_requeue BEFORE UPDATE ON queue BEGIN SELECT RAISE(ABORT,'interrupted'); END")
