@@ -103,3 +103,30 @@ class IsolationTests(unittest.TestCase):
         self.assertEqual(rows[2]["status"],"validated")
         self.assertEqual(rows[3]["status"],"ready")
         self.assertIsNone(rows[3]["reservation"])
+
+    def test_obsolete_published_candidates_are_isolated(self):
+        for status in ("stale_base","closed"):
+            with self.subTest(status=status):
+                with closing(queue.db_open(self.state)) as db, db:
+                    db.execute("UPDATE queue SET status='validated',error=NULL WHERE number=1")
+                obs=dict(self.obs,status=status,checks=[])
+                with closing(publication.ledger(self.state)) as db, db:
+                    db.execute("UPDATE ci_observations SET status=?,snapshot=? WHERE run_id=?",
+                               (status,json.dumps(obs),self.run))
+                with patch.object(delivery,"approve"), patch.object(ci,"inspect",return_value=obs), patch.object(delivery.merger,"merge") as merge, patch.object(delivery.publisher,"publish") as publish:
+                    result=delivery.advance(self.state,self.row,threading.Event())
+                self.assertEqual(result["status"],"delivery_isolated")
+                self.assertFalse(result["remote_writes"])
+                merge.assert_not_called()
+                publish.assert_not_called()
+                queue.sync(self.state,[])
+                row=queue.listing(self.state)[0]
+                self.assertEqual(row["status"],"delivery_isolated")
+                self.assertIn(status,row["error"])
+                self.assertEqual(row["run_id"],self.run)
+
+    def test_obsolete_observation_must_be_persisted(self):
+        for status in ("stale_base","closed"):
+            with self.assertRaises(ValueError):
+                delivery.isolate_terminal(self.state,self.row,dict(self.obs,status=status))
+        self.assertEqual(queue.listing(self.state)[0]["status"],"validated")
