@@ -16,9 +16,9 @@ Principes
 
 Roadmap
 
-- [ ] DA-01 — Politique permanente de confiance.
-- [ ] DA-02 — Génération automatique des contrats individuels.
-- [ ] DA-03 — Qualification automatique sur le commit de référence.
+- [x] DA-01 — Politique permanente de confiance.
+- [x] DA-02 — Génération automatique des contrats individuels.
+- [x] DA-03 — Qualification automatique sur le commit de référence.
 - [ ] DA-04 — Vérification de la provenance des issues.
 - [ ] DA-05 — Intégration au superviseur.
 - [ ] DA-06 — Qualification de trois livraisons consécutives.
@@ -56,3 +56,32 @@ Tests unitaires à exécuter avant publication. Aucune qualification réelle rev
 ## DA-02 — Construction déterministe
 
 Ajout du catalogue local des contrôles et du constructeur de propositions de contrats. Les projections sont vérifiées sur le commit Git de référence. Aucun contrat actif ni aucune autorisation ne sont écrits. La provenance distante, la qualification indépendante et la publication atomique restent des prérequis à toute activation.
+
+## DA-03 — Qualification indépendante
+
+Introduction de contract_qualification.py, distinct du benchmark LLM
+qualification.py.
+
+- Projection directe des blobs du commit Git.
+- Validation par le registre local existant.
+- Exécution des contrôles dans Bubblewrap.
+- Protection des scripts et dépendances par empreintes SHA256.
+- Assertion négative attendue définie localement.
+- Refus des erreurs infrastructurelles et des timeouts.
+- Preuve liée au ticket, à la base, à la politique et au catalogue.
+- Aucun changement du superviseur ni autorisation automatique.
+
+Validation unitaire et intégration réelle à terminer avant fusion.
+
+### Persistance des preuves
+
+Les qualifications peuvent enregistrer une preuve privee
+dans qualifications/archipel/ISSUE/SHA256.
+
+Publication atomique, verification des empreintes,
+journaux conserves, permissions privees et idempotence.
+
+Validation locale CachyOS : 380 tests, dont huit
+scenarios reels Git et Bubblewrap.
+
+Aucune activation du superviseur ni autorisation automatique.
