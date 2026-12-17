@@ -18,15 +18,17 @@ def tables(db):
 def manifest(root):
     trust.private_directory(root)
     result={}
-    for file in sorted(root.glob("attempt-*/*")):
+    for file in sorted(root.glob("attempt-*/*")) + [root/"events.jsonl"]:
+        if file.name=="events.jsonl" and not file.exists():
+            continue
         if file.parent.is_symlink() or file.is_symlink():
             raise ValueError("unsafe attempt evidence")
-        if file.name not in ("validation.json","candidate.diff","report.md","metrics.jsonl","agent-diagnostic.json"):
+        if file.name not in ("validation.json","candidate.diff","report.md","metrics.jsonl","agent-diagnostic.json","agent-events.jsonl","stderr.log","events.jsonl") and not re.fullmatch(r"check-[a-zA-Z0-9_-]+\.log",file.name):
             continue
         if not file.is_file() or file.stat().st_size>8*1024*1024:
             raise ValueError("unsafe evidence file")
         result[str(file.relative_to(root))]=hashlib.sha256(file.read_bytes()).hexdigest()
-    if not result or len(result)>30:
+    if not result or len(result)>100:
         raise ValueError("missing or excessive attempt evidence")
     return result
 
@@ -74,6 +76,13 @@ def authorize(state,number,previous_run,digest):
         if (directory/"validation.json").exists() or (directory/"candidate.diff").exists():
             raise ValueError("ambiguous terminal evidence")
         hashes=manifest(directory)
+        diagnostics=[json.loads((directory/name).read_text()) for name in hashes if name.endswith("/agent-diagnostic.json")]
+        if not diagnostics or diagnostics[-1].get("category")!="budget_exhausted" or diagnostics[-1].get("verified_edit") is not False:
+            raise ValueError("budget exhaustion diagnostic required")
+        from .rejected_requalification import verify_archive as verify_rejected
+        verify_rejected(root,row,record["provenance"])
+        if auto_admission.proof_manifest(root,record["evidence"])!=record["artifacts"]:
+            raise ValueError("historical qualification artifacts changed")
         base=publisher.remote_main()
         current=provenance.revalidate_stale(root,auto_admission.pending(row),record["provenance"],base) if base!=row["base"] else provenance.revalidate(root,auto_admission.pending(row),record["provenance"])
         if base==row["base"]:
@@ -87,6 +96,7 @@ def authorize(state,number,previous_run,digest):
                 raise ValueError("old publication exists")
         if prepublication.snapshot(row["repo"],"devpilot/"+previous_run)!=(None,None) or publisher.remote_main()!=base:
             raise ValueError("remote state changed")
+        provenance.revalidate(root,auto_admission.pending(row),current)
         db.execute("INSERT INTO budget_recoveries VALUES(?,?,?,?,?,?)",(number,previous_run,json.dumps(row,sort_keys=True),json.dumps(hashes,sort_keys=True),json.dumps(current,sort_keys=True),proposal["policy_sha256"]))
         db.execute("""UPDATE queue SET status='pending',base=NULL,repo=NULL,run_id=NULL,reservation=NULL,policy_path=NULL,policy_sha256=NULL,error=NULL WHERE number=?""",(number,))
     return {"number":number,"status":"pending","previous_run":previous_run,"execution_enabled":False}
