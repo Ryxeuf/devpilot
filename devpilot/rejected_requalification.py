@@ -93,5 +93,5 @@ def authorize(state, number, previous_run, digest):
 def guard(db,row):
     tables(db)
     saved=db.execute("SELECT * FROM rejected_requalifications WHERE number=?",(row["number"],)).fetchone()
-    if saved and (saved["digest"]!=row["digest"] or not row["policy_path"] or Path(row["policy_path"]).parent.parent.name!="automatic-contracts"):
+    if saved and (saved["digest"]!=row["digest"] or not row["policy_path"] or Path(row["policy_path"]).resolve().parent.parent != Path(db.execute("PRAGMA database_list").fetchone()[2]).resolve().parent/"automatic-contracts"):
         raise ValueError("fresh automatic qualification required")
