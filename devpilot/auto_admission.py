@@ -91,12 +91,15 @@ def proof_manifest(state, evidence):
 
 def guard(state, row, *, isolation_base=None):
     """Called by the actual dispatcher and publisher, including CLI paths."""
+    from .rejected_requalification import verify_archive
     if not row.get("policy_path"):
+        verify_archive(state,row,None)
         return
     state = Path(state).resolve()
     root = state / "automatic-contracts"
     path = Path(row["policy_path"])
     if not path.is_relative_to(root) and not path.resolve().is_relative_to(root):
+        verify_archive(state,row,None)
         return  # Existing explicit manual authorization.
     if path != path.resolve() or path.name != "policy.json" or path.parent.parent != root:
         raise ValueError("invalid automatic policy location")
@@ -108,6 +111,7 @@ def guard(state, row, *, isolation_base=None):
     proposal = record["proposal"]
     evidence = record["evidence"]
     previous = record["provenance"]
+    verify_archive(state,row,previous)
     if (proposal["number"] != row["number"] or proposal["ticket_sha256"] != row["digest"]
             or proposal["base"] != row["base"] or proposal["repo"] != row["repo"]
             or proposal["policy_sha256"] != row["policy_sha256"]
