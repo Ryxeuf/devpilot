@@ -68,3 +68,52 @@ class AutomaticRepairTests(unittest.TestCase):
         log.write_text("AssertionError: missing\n")
         self.assertTrue(matches_assertion(log,"missing"))
         self.assertFalse(matches_assertion(log,"other"))
+
+    def test_revocation_changes_policy(self):
+        self.write()
+        self.apply()
+        self.assertIn("repair",self.registry)
+        self.path.unlink()
+        self.registry.pop("repair")
+        self.registry.pop("inference")
+        self.apply()
+        self.assertNotIn("repair",self.registry)
+
+    def test_registry_repair_loop(self):
+        from devpilot.registry import Policy
+        from devpilot.repair import execute
+        from devpilot.budget import Budget
+        self.write()
+        self.apply()
+        root=self.state
+        wt=root/"worktree"
+        wt.mkdir()
+        (wt/"game.js").write_text("baseline")
+        (wt/"test.py").write_text("protected")
+        ticket=dict(self.ticket,allowed_paths=["game.js"])
+        self.registry.update(files=["game.js","test.py"],editable=["game.js"])
+        for spec in self.registry["checks"].values():
+            spec.update(script="test.py",timeout=10)
+        policy=Policy(self.registry,"digest")
+        calls=[]
+        def check(workspace,cmd,log,**kw):
+            passed=log.name=="check-regression.log" or (workspace/"game.js").read_text()=="correct"
+            log.write_text("OK\\n" if passed else 'Traceback (most recent call last):\\n  File "/workspace/test.py", line 1, in <module>\\nAssertionError: missing\\n'.replace("\\n","\n"))
+            return dict(passed=passed,exit_code=0 if passed else 1,timed_out=False)
+        def candidate(ticket,worktree,**kw):
+            calls.append(kw)
+            evidence=kw["evidence"]
+            workspace=evidence/"workspace"
+            workspace.mkdir()
+            (workspace/"game.js").write_text("correct" if len(calls)==2 else "wrong")
+            (workspace/"test.py").write_text("protected")
+            (evidence/"candidate.diff").write_text(str(len(calls)))
+            kw["session"].reserve(1024)
+            return policy.validate(ticket,worktree,workspace,{},evidence)
+        with patch("devpilot.repair.run_candidate",side_effect=candidate), patch("devpilot.m2_profile.run_check",side_effect=check):
+            result=execute(ticket,wt,True,lambda *a,**kw:None,policy=policy,budget=Budget())
+        self.assertEqual(result["status"],"validated")
+        self.assertEqual(len(result["attempts"]),2)
+        self.assertIn("feature",calls[1]["feedback"][0])
+        self.assertEqual(result["shared_budget"]["reserved"],2048)
+        self.assertEqual((root/"attempt-01/candidate.diff").read_text(),"1")
