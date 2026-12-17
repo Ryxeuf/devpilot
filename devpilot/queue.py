@@ -95,12 +95,15 @@ def sync(state,issues):
         tables(db)
         from .rejected_requalification import tables as rejected_tables
         rejected_tables(db)
+        from .budget_recovery import tables as budget_tables
+        budget_tables(db)
         for old in db.execute("SELECT * FROM queue").fetchall():
             new=rows.get(old["number"])
             if old["status"] in ("running","validated","rejected","failed","done","delivery_isolated"):
                 continue
             retired=db.execute("SELECT binding FROM requalifications WHERE number=?",(old["number"],)).fetchall()
             retired += db.execute("SELECT snapshot FROM rejected_requalifications WHERE number=?",(old["number"],)).fetchall()
+            retired += db.execute("SELECT snapshot FROM budget_recoveries WHERE number=?",(old["number"],)).fetchall()
             if retired and (new is None or any(json.loads(r[0])["digest"]!=new[1] for r in retired)):
                 db.execute("UPDATE queue SET status='withdrawn',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL,error='requalification contract withdrawn or changed' WHERE number=?",(old["number"],))
                 continue
