@@ -13,7 +13,7 @@ def configure(state, ticket, registry, permanent):
     except FileNotFoundError:
         return
     data = json.loads(raw, object_pairs_hook=unique_object)
-    if (not isinstance(data, dict) or set(data) != {"version", "enabled", "assertion_checks", "inference"}
+    if (not isinstance(data, dict) or set(data) not in ({"version", "enabled", "assertion_checks", "inference"}, {"version", "enabled", "assertion_checks", "inference", "reserve_percent"})
             or type(data["version"]) is not int or data["version"] != 1
             or type(data["enabled"]) is not bool):
         raise ValueError("invalid automatic repair opt-in")
@@ -35,4 +35,9 @@ def configure(state, ticket, registry, permanent):
             raise ValueError("repair requires qualified Python assertion")
     registry["repair"] = {"max_attempts": limit, "assertion_checks": selected,
                           "expected_assertions": {n: rules[n]["assertion"] for n in selected}}
+    if "reserve_percent" in data:
+        percent=data["reserve_percent"]
+        if type(percent) is not int or not 1<=percent<=75 or budget.calls*(100-percent)//100<1 or budget.calls*percent//100<limit-1:
+            raise ValueError("invalid repair reserve")
+        registry["repair"]["reserve_percent"]=percent
     registry["inference"] = asdict(budget)
