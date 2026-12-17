@@ -48,6 +48,8 @@ def authorize(state, number, previous_run, digest):
             proposal=record["proposal"]
             if any(proposal[k]!=row[v] for k,v in (("number","number"),("ticket_sha256","digest"),("base","base"),("repo","repo"),("policy_sha256","policy_sha256"))):
                 raise ValueError("historical proposal mismatch")
+            if hashlib.sha256(row["payload"].encode()).hexdigest()!=digest:
+                raise ValueError("stored ticket changed")
             ticket=json.loads(row["payload"])["ticket"]
             if load(path,row["repo"],row["base"],ticket).digest!=row["policy_sha256"]:
                 raise ValueError("historical policy changed")
@@ -70,6 +72,7 @@ def authorize(state, number, previous_run, digest):
             expected=set(ticket["targeted_checks"]+ticket["global_checks"])
             if (data.get("status")!="rejected" or data.get("acceptance_verified") is not False
                 or data.get("checks_executed") is not True or data.get("diff_check") is not True
+                or data.get("validation_profile")!="local-registry"
                 or data.get("policy_sha256")!=row["policy_sha256"] or data.get("candidate_sha256")!=hashes["candidate.diff"]
                 or len(checks)!=len(expected) or {c["id"] for c in checks}!=expected
                 or any(type(c["passed"]) is not bool for c in checks) or all(c["passed"] for c in checks)):
@@ -93,5 +96,33 @@ def authorize(state, number, previous_run, digest):
 def guard(db,row):
     tables(db)
     saved=db.execute("SELECT * FROM rejected_requalifications WHERE number=?",(row["number"],)).fetchone()
-    if saved and (saved["digest"]!=row["digest"] or not row["policy_path"] or Path(row["policy_path"]).resolve().parent.parent != Path(db.execute("PRAGMA database_list").fetchone()[2]).resolve().parent/"automatic-contracts"):
+    if saved and (row.get("base")==json.loads(saved["snapshot"])["base"] or saved["digest"]!=row["digest"] or not row["policy_path"] or Path(row["policy_path"]).resolve().parent.parent != Path(db.execute("PRAGMA database_list").fetchone()[2]).resolve().parent/"automatic-contracts"):
         raise ValueError("fresh automatic qualification required")
+
+def verify_archive(state,row,previous):
+    """Read-only check, including when caller holds the queue write transaction."""
+    root=Path(state).resolve()
+    path=root/"queue.sqlite3"
+    if not path.is_file():
+        return
+    with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True)) as db:
+        db.row_factory=sqlite3.Row
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='rejected_requalifications' AND type='table'").fetchone():
+            return
+        saved=db.execute("SELECT * FROM rejected_requalifications WHERE number=?",(row["number"],)).fetchone()
+    if not saved:
+        return
+    old=json.loads(saved["snapshot"])
+    pinned=json.loads(saved["provenance"])
+    if (row["digest"]!=saved["digest"] or row["base"]==old["base"] or previous is None
+            or any(previous.get(k)!=pinned.get(k) for k in pinned if k not in ("base","provenance_sha256"))):
+        raise ValueError("fresh provenance required for rejected run")
+    evidence=root/"runs"/saved["previous_run"]
+    if evidence.is_symlink():
+        raise ValueError("archived run symlink")
+    for name,digest in json.loads(saved["evidence"]).items():
+        file=evidence/name
+        if file.is_symlink() or not file.is_file() or file.stat().st_size>8*1024*1024 or hashlib.sha256(file.read_bytes()).hexdigest()!=digest:
+            raise ValueError("archived rejected evidence changed")
+    if prepublication.snapshot(old["repo"],"devpilot/"+saved["previous_run"])!=(None,None):
+        raise ValueError("archived candidate unexpectedly published")
