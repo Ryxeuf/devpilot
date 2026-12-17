@@ -161,4 +161,3 @@ class IsolationTests(unittest.TestCase):
         self.assertEqual(rows[2]["status"],"validated")
         self.assertEqual(rows[3]["status"],"ready")
         self.assertIsNone(rows[3]["reservation"])
-
