@@ -284,3 +284,4 @@ Persistent exact merge intent before gh merge; shared publication lock for recon
 
 - DA06D.7a: opt-in repair integration for automatic contracts; DA06D.7b secure rejected-run re-admission and live qualification pending. See DA06D7-AUTOMATIC-REPAIR.md.
 - DA06D.7b: explicit one-shot rejected-run requalification on a fresh base; live qualification pending.
+- DA06D.8a–c: bounded inference partitions, refusal diagnostics and fixed repair guidance. DA06D.8d: fresh budget recovery pending; DA06D.8e: live qualification pending.
