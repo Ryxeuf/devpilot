@@ -43,11 +43,15 @@ def execute(ticket,worktree,validate_checks,event, *, budget=None, policy=None, 
     for number in range(1,limit+1):
         evidence=root/("attempt-%02d"%number)
         evidence.mkdir(mode=0o700)
+        if session is not None and repair.get("reserve_percent"):
+            session.partition(number,limit,repair["reserve_percent"])
         event("attempt_started",attempt=number)
         try:
             result=run_candidate(ticket,worktree,validate_checks=validate_checks,
                                  evidence=evidence,feedback=feedback,**({'budget':budget} if budget is not None else {}), **({'policy':policy} if policy is not None else {}), **({'session':session} if session is not None else {}))
         except (Exception,KeyboardInterrupt):
+            if session is not None:
+                event("attempt_budget",attempt=number,calls=session.calls,reserved=session.reserved,refusal=list(session.refusal))
             event("attempt_aborted",attempt=number)
             raise
         event("attempt_finished",attempt=number,status=result["status"])
@@ -64,6 +68,8 @@ def execute(ticket,worktree,validate_checks,event, *, budget=None, policy=None, 
                 break
             from .repair_diagnostics import feedback as safe_feedback
             feedback=tuple(initial_feedback)+safe_feedback(result["check_results"])
+            if repair.get("reserve_percent"):
+                feedback+=("Trace both sides of each enclosing conditional. Do not repeat an unreachable guard. Inspect the approved test and relevant source before editing.",)
     if session is not None:
         result=dict(result,shared_budget={"calls":session.calls,"reserved":session.reserved,"max_calls":session.max_calls,"token_budget":session.token_budget})
     result=dict(result,attempts=history,approval_status="pending" if result["status"]=="validated" else "not_eligible",
