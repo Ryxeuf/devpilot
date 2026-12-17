@@ -80,6 +80,15 @@ class AutomaticRepairTests(unittest.TestCase):
         self.assertNotIn("repair",self.registry)
 
     def test_registry_repair_loop(self):
+        self.exercise_loop()
+
+    def test_registry_budget_exhaustion(self):
+        self.exercise_loop(exhaust=True)
+
+    def test_registry_wrong_assertion(self):
+        self.exercise_loop(wrong=True)
+
+    def exercise_loop(self, exhaust=False, wrong=False):
         from devpilot.registry import Policy
         from devpilot.repair import execute
         from devpilot.budget import Budget
@@ -99,6 +108,8 @@ class AutomaticRepairTests(unittest.TestCase):
         def check(workspace,cmd,log,**kw):
             passed=log.name=="check-regression.log" or (workspace/"game.js").read_text()=="correct"
             log.write_text("OK\\n" if passed else 'Traceback (most recent call last):\\n  File "/workspace/test.py", line 1, in <module>\\nAssertionError: missing\\n'.replace("\\n","\n"))
+            if wrong and not passed:
+                log.write_text(log.read_text().replace("missing","unexpected"))
             return dict(passed=passed,exit_code=0 if passed else 1,timed_out=False)
         def candidate(ticket,worktree,**kw):
             calls.append(kw)
@@ -111,7 +122,12 @@ class AutomaticRepairTests(unittest.TestCase):
             kw["session"].reserve(1024)
             return policy.validate(ticket,worktree,workspace,{},evidence)
         with patch("devpilot.repair.run_candidate",side_effect=candidate), patch("devpilot.m2_profile.run_check",side_effect=check):
-            result=execute(ticket,wt,True,lambda *a,**kw:None,policy=policy,budget=Budget())
+            result=execute(ticket,wt,True,lambda *a,**kw:None,policy=policy,budget=Budget(1,1024,30) if exhaust else Budget())
+        if exhaust or wrong:
+            self.assertEqual(result["status"],"rejected")
+            self.assertEqual(len(result["attempts"]),1)
+            self.assertEqual(result["automatic_repair_eligible"],not wrong)
+            return
         self.assertEqual(result["status"],"validated")
         self.assertEqual(len(result["attempts"]),2)
         self.assertIn("feature",calls[1]["feedback"][0])
