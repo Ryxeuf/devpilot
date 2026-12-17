@@ -140,7 +140,7 @@ class Session:
         if not 1 <= attempt <= limit or not 1 <= percent <= 75:
             raise ValueError("invalid budget partition")
         remaining = limit-attempt
-        self.attempt_call_limit = self.max_calls - (self.max_calls*percent*remaining + 99*(limit-1))//(100*(limit-1)) if remaining else self.max_calls
+        self.attempt_call_limit = self.max_calls - (self.max_calls*percent*remaining + 100*(limit-1)-1)//(100*(limit-1)) if remaining else self.max_calls
         self.attempt_token_limit = self.token_budget - (self.token_budget*percent*remaining + 99*(limit-1))//(100*(limit-1)) if remaining else self.token_budget
 
     def reserve(self, tokens):
