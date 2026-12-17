@@ -93,11 +93,14 @@ def sync(state,issues):
         db.execute("BEGIN IMMEDIATE")
         from .requalification import tables
         tables(db)
+        from .rejected_requalification import tables as rejected_tables
+        rejected_tables(db)
         for old in db.execute("SELECT * FROM queue").fetchall():
             new=rows.get(old["number"])
             if old["status"] in ("running","validated","rejected","failed","done","delivery_isolated"):
                 continue
             retired=db.execute("SELECT binding FROM requalifications WHERE number=?",(old["number"],)).fetchall()
+            retired += db.execute("SELECT snapshot FROM rejected_requalifications WHERE number=?",(old["number"],)).fetchall()
             if retired and (new is None or any(json.loads(r[0])["digest"]!=new[1] for r in retired)):
                 db.execute("UPDATE queue SET status='withdrawn',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL,error='requalification contract withdrawn or changed' WHERE number=?",(old["number"],))
                 continue
@@ -191,6 +194,8 @@ def _dispatch(state, *, adaptive=False):
             delay=reason(state,budget)
             if delay:
                 return {"number":row["number"],"status":"deferred","reason":delay}
+        from .rejected_requalification import guard as rejected_guard
+        rejected_guard(db,dict(row))
         reservation=uuid.uuid4().hex
         from .retry import reserve_feedback
         retry_context=reserve_feedback(db,row,reservation)
