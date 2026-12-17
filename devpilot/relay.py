@@ -107,6 +107,9 @@ class Gateway(BaseHTTPRequestHandler):
             from .live import progressive
             timeout = self.server.session.reserve(obj["max_tokens"])
             if timeout is None:
+                if self.server.metrics_path:
+                    with self.server.metrics_path.open("a",encoding="utf-8") as log:
+                        log.write(json.dumps({"status":"budget_refused","reasons":list(self.server.session.refusal),"calls":self.server.session.calls,"reserved":self.server.session.reserved})+"\n")
                 self.server.quota_refused.set()
                 return self.reply(429, {"error":"session budget exhausted"})
             metrics = {"call":self.server.session.calls,"reserved":obj["max_tokens"]}
