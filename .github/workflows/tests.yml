@@ -14,6 +14,13 @@ jobs:
       - name: Install and verify sandbox prerequisite
         run: |
           sudo apt-get update
+          if ! apt-cache show bubblewrap >/dev/null 2>&1 || ! apt-cache policy bubblewrap | grep -q 'Candidate: [0-9]'; then
+            . /etc/os-release
+            test "$ID" = ubuntu && test "$VERSION_CODENAME" = noble
+            test -f /usr/share/keyrings/ubuntu-archive-keyring.gpg
+            printf '%s\n' 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble main universe' | sudo tee /etc/apt/sources.list.d/devpilot-ubuntu.list >/dev/null
+            sudo apt-get update
+          fi
           sudo apt-get install -y bubblewrap
           # Ubuntu 24.04 restricts unprivileged user namespaces via AppArmor.
           # Apply a profile only to the packaged sandbox executable on this ephemeral runner.

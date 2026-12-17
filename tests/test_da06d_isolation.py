@@ -130,3 +130,34 @@ class IsolationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 delivery.isolate_terminal(self.state,self.row,dict(self.obs,status=status))
         self.assertEqual(queue.listing(self.state)[0]["status"],"validated")
+
+    def test_rejected_exhausted_run_does_not_block_independent(self):
+        from types import SimpleNamespace
+        with closing(queue.db_open(self.state)) as db,db:
+            db.execute("UPDATE queue SET status='rejected' WHERE number=1")
+        with closing(publication.ledger(self.state)) as db,db:
+            db.execute("DELETE FROM publications")
+            db.execute("DELETE FROM ci_observations")
+        ticket=json.loads((Path(__file__).resolve().parents[1]/"examples/archipel-b03-001.json").read_text())
+        ticket.update(id="GENERIC-1",profile="local-registry",allowed_paths=["app.py"],
+                      targeted_checks=["verify"],global_checks=["verify"])
+        issues=[]
+        for number,priority,deps in ((2,10,[]),(3,100,[1])):
+            payload=json.dumps(dict(ticket=ticket,priority=priority,depends_on=deps))
+            issues.append(dict(number=number,state="OPEN",labels=[dict(name=queue.LABEL)],
+                               body=chr(96)*3+"devpilot\n"+payload+"\n"+chr(96)*3))
+        # Remove fixture placeholders; import real contracts through queue.sync.
+        with closing(queue.db_open(self.state)) as db, db:
+            db.execute("DELETE FROM queue WHERE number IN (2,3)")
+        self.assertFalse(queue.sync(self.state,issues)["errors"])
+        with closing(queue.db_open(self.state)) as db, db:
+            db.execute("UPDATE queue SET status='ready',base=?,repo='repo',policy_path='policy',policy_sha256='approved' WHERE number IN (2,3)",("b"*40,))
+        with patch.object(ci,"api",return_value=self.remote_pr()), patch.object(queue,"fetch_issues",return_value=issues), patch("devpilot.contracts.admit",return_value=None), patch("devpilot.lifecycle.remote_main",return_value="b"*40), patch("devpilot.registry.load",return_value=SimpleNamespace(digest="approved",data={})), patch("devpilot.auto_admission.guard"), patch("devpilot.admission.reason",return_value=None), patch("devpilot.worker.run_once",side_effect=lambda *a,**kw: dict(status="validated",run_id=kw["reserved_run_id"])) as worker, patch("devpilot.planning.refresh"):
+            result=service.once(self.state,execute_work=True,adaptive=True,auto_deliver=True)
+        self.assertEqual(result["queue"]["number"],2)
+        worker.assert_called_once()
+        rows={r["number"]:r for r in queue.listing(self.state)}
+        self.assertEqual(rows[1]["status"],"rejected")
+        self.assertEqual(rows[2]["status"],"validated")
+        self.assertEqual(rows[3]["status"],"ready")
+        self.assertIsNone(rows[3]["reservation"])

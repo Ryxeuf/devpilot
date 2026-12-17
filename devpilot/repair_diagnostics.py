@@ -53,3 +53,12 @@ def duplicate_evidence(directory,validation,ticket):
         if not log.is_symlink() and log.is_file() and syntax_hint(log):
             return True
     return False
+
+
+def matches_assertion(log, expected):
+    """Match the pinned oracle message; never replay arbitrary output."""
+    with log.open("rb") as stream:
+        stream.seek(0, 2)
+        stream.seek(max(0, stream.tell()-16384))
+        lines = stream.read().decode("utf-8", errors="replace").splitlines()
+    return bool(lines and lines[-1] == "AssertionError: " + expected)

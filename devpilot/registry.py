@@ -72,12 +72,17 @@ def load(path, repo, base, ticket):
         raise ValueError("unknown or missing mandatory check")
     if "repair" in p:
         repair=p["repair"]
-        if (not isinstance(repair,dict) or set(repair)!={"max_attempts","assertion_checks"}
+        if (not isinstance(repair,dict) or set(repair) not in ({"max_attempts","assertion_checks"},{"max_attempts","assertion_checks","expected_assertions"})
                 or type(repair["max_attempts"]) is not int or not 2<=repair["max_attempts"]<=3
                 or not isinstance(repair["assertion_checks"],list) or not repair["assertion_checks"]
                 or any(not isinstance(x,str) or x not in requested or checks[x]["runtime"]!="python3" for x in repair["assertion_checks"])
                 or len(set(repair["assertion_checks"]))!=len(repair["assertion_checks"])):
             raise ValueError("invalid local repair policy")
+        if "expected_assertions" in repair:
+            expected = repair["expected_assertions"]
+            if (not isinstance(expected, dict) or set(expected) != set(repair["assertion_checks"])
+                    or any(not isinstance(v, str) or not v.strip() or len(v)>500 or "\n" in v or "\r" in v for v in expected.values())):
+                raise ValueError("invalid expected repair assertions")
     return Policy(p, hashlib.sha256(raw).hexdigest())
 
 
@@ -111,6 +116,11 @@ class Policy:
                 outcome=run_check(workspace,cmd,log,timeout=spec["timeout"],cwd="/workspace",detailed=True)
                 from .repair_diagnostics import classify
                 category=classify(outcome,log,spec["script"],name in self.data["repair"]["assertion_checks"])
+                expected = self.data["repair"].get("expected_assertions", {}).get(name)
+                if category == "assertion" and expected is not None:
+                    from .repair_diagnostics import matches_assertion
+                    if not matches_assertion(log, expected):
+                        category = "unknown"
                 results.append({"id":name,**outcome,"category":category,"duration_seconds":round(time.monotonic()-start,6)})
                 if category=="assertion":
                     from .repair_diagnostics import syntax_hint
