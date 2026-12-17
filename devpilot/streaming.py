@@ -128,15 +128,33 @@ class Session:
     def __init__(self, max_calls=MAX_CALLS, token_budget=TOKEN_BUDGET, seconds=SESSION_SECONDS):
         self.max_calls=max_calls
         self.token_budget=token_budget
+        self.attempt_call_limit = max_calls
+        self.attempt_token_limit = token_budget
+        self.refusal = ()
         self.calls = 0
         self.reserved = 0
         self.deadline = time.monotonic() + seconds
+
+    def partition(self, attempt, limit, percent):
+        """Absolute ceilings; unused capacity rolls forward, never backward."""
+        if not 1 <= attempt <= limit or not 1 <= percent <= 75:
+            raise ValueError("invalid budget partition")
+        remaining = limit-attempt
+        self.attempt_call_limit = self.max_calls - (self.max_calls*percent*remaining + 99*(limit-1))//(100*(limit-1)) if remaining else self.max_calls
+        self.attempt_token_limit = self.token_budget - (self.token_budget*percent*remaining + 99*(limit-1))//(100*(limit-1)) if remaining else self.token_budget
 
     def reserve(self, tokens):
         if type(tokens) is not int or tokens <= 0:
             raise ValueError("invalid token reservation")
         remaining = self.deadline - time.monotonic()
-        if remaining <= 0 or self.calls >= self.max_calls or self.reserved + tokens > self.token_budget:
+        self.refusal = tuple(name for name, exhausted in (
+            ("deadline", remaining <= 0),
+            ("calls", self.calls >= self.max_calls),
+            ("tokens", self.reserved + tokens > self.token_budget),
+            ("attempt_calls", self.calls >= self.attempt_call_limit),
+            ("attempt_tokens", self.reserved + tokens > self.attempt_token_limit),
+        ) if exhausted)
+        if self.refusal:
             return None
         self.calls += 1
         self.reserved += tokens
