@@ -166,6 +166,9 @@ def prepare(state, row, author, base, *, historical=False):
         "required": requested,
     }
 
+    from .automatic_repair import configure
+    configure(state, ticket, registry, policy)
+
     raw = (canonical(registry) + "\n").encode()
     policy_digest = hashlib.sha256(raw).hexdigest()
 
