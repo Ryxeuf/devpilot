@@ -281,3 +281,5 @@ Persistent exact merge intent before gh merge; shared publication lock for recon
 - DA06D.5b candidate: digest pin, guarded retirement, archived audit and recovery tests; CI and final qualification pending.
 
 - DA06D.5b: PR65 merged e211cca, CI49 486/486 zero skips. DA06D.6 initiated; acceptance matrix in DA06D6-FINAL-QUALIFICATION.md, local evidence outstanding.
+
+- DA06D.7a: opt-in repair integration for automatic contracts; DA06D.7b secure rejected-run re-admission and live qualification pending. See DA06D7-AUTOMATIC-REPAIR.md.
