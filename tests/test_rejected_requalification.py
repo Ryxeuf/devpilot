@@ -37,7 +37,7 @@ class RejectedRequalificationTests(unittest.TestCase):
         self.evidence.mkdir(parents=True)
         (self.evidence/"candidate.diff").write_text("wrong")
         (self.evidence/"report.md").write_text("rejected")
-        (self.evidence/"validation.json").write_text(json.dumps(dict(status="rejected",acceptance_verified=False,checks_executed=True,diff_check=True,policy_sha256=self.policy,candidate_sha256=hashlib.sha256(b"wrong").hexdigest(),check_results=[dict(id="target",passed=False),dict(id="global",passed=True)])))
+        (self.evidence/"validation.json").write_text(json.dumps(dict(status="rejected",acceptance_verified=False,checks_executed=True,diff_check=True,validation_profile="local-registry",policy_sha256=self.policy,candidate_sha256=hashlib.sha256(b"wrong").hexdigest(),check_results=[dict(id="target",passed=False),dict(id="global",passed=True)])))
         for target,name,value in ((rq,"load",SimpleNamespace(digest=self.policy)),(rq.contracts,"binding",None),(rq.publisher,"remote_main",self.new),(rq.provenance,"revalidate_stale",{}),(rq.provenance,"revalidate",{}),(rq.auto_admission,"verify_origin",None),(rq.prepublication,"snapshot",(None,None))):
             p=patch.object(target,name,return_value=value)
             setattr(self,name,p.start())
@@ -89,3 +89,29 @@ class RejectedRequalificationTests(unittest.TestCase):
         with closing(queue.db_open(self.root)) as db,db:
             db.execute("DROP TRIGGER interrupt_retry")
         self.assertEqual(self.authorize()["status"],"pending")
+
+    def test_archive_rechecked_before_dispatch(self):
+        self.authorize()
+        row=dict(queue.listing(self.root)[0],base=self.new)
+        rq.verify_archive(self.root,row,{})
+        (self.evidence/"report.md").write_text("tampered")
+        with self.assertRaises(ValueError):
+            rq.verify_archive(self.root,row,{})
+
+    def test_manual_policy_cannot_bypass_archive(self):
+        self.authorize()
+        row=dict(queue.listing(self.root)[0],base=self.new,policy_path=str(self.root/"manual.json"))
+        with self.assertRaises(ValueError):
+            rq.auto_admission.guard(self.root,row)
+
+    def test_old_base_cannot_be_reused(self):
+        self.authorize()
+        row=dict(queue.listing(self.root)[0],base=self.base)
+        with self.assertRaises(ValueError):
+            rq.verify_archive(self.root,row,{})
+
+    def test_remote_publication_after_authorization(self):
+        self.authorize()
+        self.snapshot.return_value=("f"*40,12)
+        with self.assertRaises(ValueError):
+            rq.verify_archive(self.root,dict(queue.listing(self.root)[0],base=self.new),{})
