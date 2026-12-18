@@ -184,7 +184,7 @@ def main():
                 result=restart_failed(args.state_dir,args.number,args.previous_run,args.digest,guidance=args.diagnostic)
             elif args.action=="retry-budget":
                 from .budget_recovery import authorize
-                result=authorize(args.state_dir,args.number,args.previous_run,args.digest)
+                result=authorize(args.state_dir,args.number,args.previous_run,args.digest,guidance=args.diagnostic)
             elif args.action=="retry-new-base":
                 from .rejected_requalification import authorize
                 result=authorize(args.state_dir,args.number,args.previous_run,args.digest)

@@ -54,6 +54,8 @@ def execute(ticket,worktree,validate_checks,event, *, budget=None, policy=None, 
                 event("attempt_budget",attempt=number,calls=session.calls,reserved=session.reserved,refusal=list(session.refusal))
             event("attempt_aborted",attempt=number)
             raise
+        if session is not None:
+            event("attempt_budget",attempt=number,calls=session.calls,reserved=session.reserved,refusal=list(session.refusal))
         event("attempt_finished",attempt=number,status=result["status"])
         history.append({"attempt":number,"status":result["status"],"directory":evidence.name})
         # Scope errors, infrastructure failure and missing trace are not automatically retried.

@@ -32,3 +32,12 @@ class PartitionTests(unittest.TestCase):
         s.partition(2,2,50)
         self.assertIsNone(s.reserve(1024))
         self.assertIn("deadline",s.refusal)
+
+    def test_fractional_reserve_rounds_up(self):
+        session = Session(25, 123, 900)
+        session.partition(1, 3, 25)
+        self.assertEqual(session.attempt_call_limit, 18)
+        self.assertEqual(session.attempt_token_limit, 92)
+        session.partition(2, 3, 25)
+        self.assertEqual(session.attempt_call_limit, 21)
+        self.assertEqual(session.attempt_token_limit, 107)

@@ -32,6 +32,9 @@ def retry(state, number, previous_run, digest, diagnostic):
         with closing(queue.db_open(root)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             history_table(db)
+            from .budget_recovery import saved_for
+            if saved_for(db, number):
+                raise ValueError("budget recovery already authorized; manual inspection required")
             row=db.execute("SELECT * FROM queue WHERE number=?",(number,)).fetchone()
             if (not row or row["status"]!="rejected" or row["run_id"]!=previous_run
                     or row["reservation"]!=previous_run or row["digest"]!=digest):
@@ -120,6 +123,9 @@ def restart_failed(state, number, previous_run, digest, *, guidance=None):
         with closing(queue.db_open(root)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             history_table(db)
+            from .budget_recovery import saved_for
+            if saved_for(db, number):
+                raise ValueError("budget recovery already authorized; manual inspection required")
             row = db.execute("""SELECT * FROM queue WHERE number=? AND status='failed'
                 AND run_id=? AND reservation=? AND digest=? AND base=?""",
                 (number,previous_run,previous_run,digest,base)).fetchone()

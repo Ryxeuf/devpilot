@@ -286,3 +286,8 @@ Persistent exact merge intent before gh merge; shared publication lock for recon
 - DA06D.7b: explicit one-shot rejected-run requalification on a fresh base; live qualification pending.
 - DA06D.8a–c: bounded inference partitions, refusal diagnostics and fixed repair guidance. DA06D.8d: fresh budget recovery pending; DA06D.8e: live qualification pending.
 - DA06D.8d: explicit one-shot budget recovery implemented; audit checks historical qualification and prior rejected archive. Integration and live qualification remain required.
+
+- DA06D.8d: audit and real Git/SQLite admission-worker integration, both historical
+  evidence archives, immutable renewal scope, one-shot reservation, controlled
+  feedback and publication guard. See DA06D8-BUDGET.md. Final CI required.
+  DA06D.8e remains the separate owner-local qualification on Archipel #49.

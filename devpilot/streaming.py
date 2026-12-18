@@ -141,7 +141,7 @@ class Session:
             raise ValueError("invalid budget partition")
         remaining = limit-attempt
         self.attempt_call_limit = self.max_calls - (self.max_calls*percent*remaining + 100*(limit-1)-1)//(100*(limit-1)) if remaining else self.max_calls
-        self.attempt_token_limit = self.token_budget - (self.token_budget*percent*remaining + 99*(limit-1))//(100*(limit-1)) if remaining else self.token_budget
+        self.attempt_token_limit = self.token_budget - (self.token_budget*percent*remaining + 100*(limit-1)-1)//(100*(limit-1)) if remaining else self.token_budget
 
     def reserve(self, tokens):
         if type(tokens) is not int or tokens <= 0:

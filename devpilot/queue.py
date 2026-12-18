@@ -128,7 +128,7 @@ def authorize(state,number,digest,repo,base,policy_path=None,*,expected_policy=N
         raise ValueError("repository root required")
     with closing(db_open(state)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        row=db.execute("SELECT payload FROM queue WHERE number=? AND digest=? AND status='pending'",(number,digest)).fetchone()
+        row=db.execute("SELECT * FROM queue WHERE number=? AND digest=? AND status='pending'",(number,digest)).fetchone()
         if row is None:
             raise ValueError("pending issue or digest mismatch")
         ticket=json.loads(row["payload"])["ticket"]
@@ -143,6 +143,11 @@ def authorize(state,number,digest,repo,base,policy_path=None,*,expected_policy=N
             raise ValueError("policy requires local-registry profile")
         if expected_policy is not None and policy_digest!=expected_policy:
             raise ValueError("policy differs from local authorization")
+        from .budget_recovery import saved_for
+        if saved_for(db, number):
+            from .auto_admission import guard
+            guard(state, dict(row, repo=str(repo), base=base, policy_path=policy_path,
+                              policy_sha256=policy_digest))
         cur=db.execute("UPDATE queue SET status='ready',repo=?,base=?,policy_path=?,policy_sha256=?,reservation=NULL,error=NULL WHERE number=? AND digest=? AND status='pending'",
                        (str(repo),base,policy_path,policy_digest,number,digest))
         if cur.rowcount!=1:
