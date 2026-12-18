@@ -72,12 +72,19 @@ def load(path, repo, base, ticket):
         raise ValueError("unknown or missing mandatory check")
     if "repair" in p:
         repair=p["repair"]
-        if (not isinstance(repair,dict) or set(repair) not in ({"max_attempts","assertion_checks"},{"max_attempts","assertion_checks","expected_assertions"})
+        if (not isinstance(repair,dict) or set(repair)-{"reserve_percent"} not in ({"max_attempts","assertion_checks"},{"max_attempts","assertion_checks","expected_assertions"})
                 or type(repair["max_attempts"]) is not int or not 2<=repair["max_attempts"]<=3
                 or not isinstance(repair["assertion_checks"],list) or not repair["assertion_checks"]
                 or any(not isinstance(x,str) or x not in requested or checks[x]["runtime"]!="python3" for x in repair["assertion_checks"])
                 or len(set(repair["assertion_checks"]))!=len(repair["assertion_checks"])):
             raise ValueError("invalid local repair policy")
+        if "reserve_percent" in repair:
+            percent=repair["reserve_percent"]
+            if type(percent) is not int or not 1<=percent<=75 or "inference" not in p:
+                raise ValueError("invalid repair reserve")
+            budget=Budget.from_policy(p["inference"])
+            if budget.calls*(100-percent)//100<1 or budget.calls*percent//100<repair["max_attempts"]-1:
+                raise ValueError("insufficient repair reserve")
         if "expected_assertions" in repair:
             expected = repair["expected_assertions"]
             if (not isinstance(expected, dict) or set(expected) != set(repair["assertion_checks"])

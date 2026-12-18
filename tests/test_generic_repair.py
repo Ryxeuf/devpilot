@@ -81,3 +81,22 @@ class GenericRepairTests(unittest.TestCase):
         self.assertFalse(duplicate_evidence(self.root,validation,ticket))
         item.update(category="assertion",id="other",hint="duplicate_declaration")
         self.assertFalse(duplicate_evidence(self.root,validation,ticket))
+
+    def test_partition_refusal_without_verified_candidate_does_not_unlock_repair(self):
+        policy = SimpleNamespace(data={"repair": {"max_attempts": 2, "assertion_checks": ["verify"], "reserve_percent": 50}})
+        events = []
+        def exhausted(ticket, worktree, **kw):
+            session = kw["session"]
+            for _ in range(12):
+                self.assertIsNotNone(session.reserve(1024))
+            self.assertIsNone(session.reserve(1024))
+            raise ValueError("relay refused additional inference: budget exhausted")
+        with patch("devpilot.repair.run_candidate", side_effect=exhausted) as run:
+            with self.assertRaisesRegex(ValueError, "budget exhausted"):
+                execute(self.ticket, self.wt, True, lambda name, **details: events.append((name, details)),
+                        policy=policy, budget=Budget(24,24576,900))
+        run.assert_called_once()
+        self.assertFalse((self.root/"attempt-02").exists())
+        self.assertFalse((self.root/"validation.json").exists())
+        event = next(details for name, details in events if name == "attempt_budget")
+        self.assertIn("attempt_calls", event["refusal"])

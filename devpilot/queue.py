@@ -95,12 +95,15 @@ def sync(state,issues):
         tables(db)
         from .rejected_requalification import tables as rejected_tables
         rejected_tables(db)
+        from .budget_recovery import tables as budget_tables
+        budget_tables(db)
         for old in db.execute("SELECT * FROM queue").fetchall():
             new=rows.get(old["number"])
             if old["status"] in ("running","validated","rejected","failed","done","delivery_isolated"):
                 continue
             retired=db.execute("SELECT binding FROM requalifications WHERE number=?",(old["number"],)).fetchall()
             retired += db.execute("SELECT snapshot FROM rejected_requalifications WHERE number=?",(old["number"],)).fetchall()
+            retired += db.execute("SELECT snapshot FROM budget_recoveries WHERE number=?",(old["number"],)).fetchall()
             if retired and (new is None or any(json.loads(r[0])["digest"]!=new[1] for r in retired)):
                 db.execute("UPDATE queue SET status='withdrawn',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL,error='requalification contract withdrawn or changed' WHERE number=?",(old["number"],))
                 continue
@@ -125,7 +128,7 @@ def authorize(state,number,digest,repo,base,policy_path=None,*,expected_policy=N
         raise ValueError("repository root required")
     with closing(db_open(state)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        row=db.execute("SELECT payload FROM queue WHERE number=? AND digest=? AND status='pending'",(number,digest)).fetchone()
+        row=db.execute("SELECT * FROM queue WHERE number=? AND digest=? AND status='pending'",(number,digest)).fetchone()
         if row is None:
             raise ValueError("pending issue or digest mismatch")
         ticket=json.loads(row["payload"])["ticket"]
@@ -140,6 +143,11 @@ def authorize(state,number,digest,repo,base,policy_path=None,*,expected_policy=N
             raise ValueError("policy requires local-registry profile")
         if expected_policy is not None and policy_digest!=expected_policy:
             raise ValueError("policy differs from local authorization")
+        from .budget_recovery import saved_for
+        if saved_for(db, number):
+            from .auto_admission import guard
+            guard(state, dict(row, repo=str(repo), base=base, policy_path=policy_path,
+                              policy_sha256=policy_digest))
         cur=db.execute("UPDATE queue SET status='ready',repo=?,base=?,policy_path=?,policy_sha256=?,reservation=NULL,error=NULL WHERE number=? AND digest=? AND status='pending'",
                        (str(repo),base,policy_path,policy_digest,number,digest))
         if cur.rowcount!=1:
