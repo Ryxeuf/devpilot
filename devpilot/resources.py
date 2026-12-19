@@ -155,6 +155,7 @@ def counters(proc=PROC,sysroot=SYS):
             "net":net_counters(read(proc/"net/dev"))}
 
 def sample(state,old,new,seconds,proc=PROC,sysroot=SYS):
+    from .admission import pressure
     mem=memory(read(proc/"meminfo"))
     storage=None
     try:
@@ -171,7 +172,7 @@ def sample(state,old,new,seconds,proc=PROC,sysroot=SYS):
         if v is not None:
             clocks.append(v/1000)
     return {"at":datetime.now(timezone.utc).isoformat(),"cpu":cpu_delta(old["cpu"],new["cpu"]),
-            **mem,"storage":storage,"disk":rates(old["disk"],new["disk"],seconds),
+            **mem,"psi_full_avg10":pressure(proc/"pressure/memory"),"storage":storage,"disk":rates(old["disk"],new["disk"],seconds),
             "net":rates(old["net"],new["net"],seconds),"gpu":gpu(),
             "temperatures":temperatures(sysroot),"uptime":number(uptime[0]) if uptime else None,
             "load":[number(x) for x in load],"cpu_mhz":round(sum(clocks)/len(clocks),1) if clocks else None}

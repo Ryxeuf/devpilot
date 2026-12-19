@@ -291,3 +291,10 @@ Persistent exact merge intent before gh merge; shared publication lock for recon
   evidence archives, immutable renewal scope, one-shot reservation, controlled
   feedback and publication guard. See DA06D8-BUDGET.md. Final CI required.
   DA06D.8e remains the separate owner-local qualification on Archipel #49.
+
+## 2026-12-19 · DA-07A — Mémoire
+
+[Spécification et qualification](DA07A.md). Quatre arrêts PSI observés sur Archipel
+#60–62. Détection persistante, pause globale des réservations, reprise bornée,
+historique PSI et profil local réduit facultatif. Installation et mesure sur le PC
+de Rémy restent à confirmer. Aucun ancien échec remis en file implicitement.

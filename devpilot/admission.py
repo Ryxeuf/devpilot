@@ -25,10 +25,10 @@ def reason(state, budget):
     return None
 
 
-def pressure():
+def pressure(path=Path("/proc/pressure/memory")):
     """Fraction of wall time for which all runnable tasks stalled on memory."""
     from .resources import number
-    for line in read(Path("/proc/pressure/memory")).splitlines():
+    for line in read(path).splitlines():
         if line.startswith("full "):
             for field in line.split():
                 if field.startswith("avg10="):
@@ -36,13 +36,17 @@ def pressure():
     return None
 
 
-def runtime_limit():
-    host = memory(read(Path("/proc/meminfo")))
+_UNSET = object()
+
+
+def runtime_limit(psi=_UNSET, host=None):
+    if host is None:
+        host = memory(read(Path("/proc/meminfo")))
     if not host["ram"] or host["ram"]["available"] < 4 * 1024**3:
         return "low_memory"
     if host["swap"] and (host["swap"]["percent"] or 0) >= 60:
         return "swap_pressure"
-    if (pressure() or 0) >= 5:
+    if ((pressure() if psi is _UNSET else psi) or 0) >= 5:
         return "memory_stall"
     return None
 
@@ -51,6 +55,7 @@ def wait_agent(proc, timeout, evidence, quota_refused=None):
     import json
     import subprocess
     import time
+    streak = 0
     end = time.monotonic() + timeout
     while True:
         remaining = end - time.monotonic()
@@ -59,7 +64,16 @@ def wait_agent(proc, timeout, evidence, quota_refused=None):
         try:
             code=proc.wait(timeout=min(2, remaining))
         except subprocess.TimeoutExpired:
-            cause = runtime_limit()
+            psi = pressure()
+            host = memory(read(Path("/proc/meminfo")))
+            cause = runtime_limit(psi, host)
+            streak = streak + 1 if cause == "memory_stall" else 0
+            with (evidence/"memory.jsonl").open("a", encoding="utf-8") as log:
+                log.write(json.dumps(dict(ts=time.time(), psi_full_avg10=psi,
+                                          ram=host["ram"], swap=host["swap"],
+                                          streak=streak, reason=cause))+"\n")
+            if streak and streak < 3 and (psi or 0) < 20:
+                cause = None
             if cause:
                 (evidence/"agent-diagnostic.json").write_text(json.dumps(
                     dict(category="resource_pressure",reason=cause,verified_edit=False)))

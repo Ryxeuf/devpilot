@@ -163,6 +163,9 @@ def _dispatch(state, *, adaptive=False):
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT 1 FROM queue WHERE status='running'").fetchone():
             raise ValueError("unreconciled queue run; inspect before retry")
+        from .memory_recovery import pending
+        if pending(db):
+            return {"status":"deferred","reason":"memory_cooldown"}
         done={r[0] for r in db.execute("SELECT number FROM queue WHERE status='done'")}
         row=next((r for r in db.execute("SELECT * FROM queue WHERE status='ready' ORDER BY priority DESC,number")
                   if set(json.loads(r["deps"]))<=done),None)
@@ -207,13 +210,24 @@ def _dispatch(state, *, adaptive=False):
         reservation=uuid.uuid4().hex
         from .retry import reserve_feedback
         retry_context=reserve_feedback(db,row,reservation)
+        from .memory_recovery import recovering
+        compact = False
         if retry_context is not None:
+            from .memory_recovery import STALL
+            previous = retry_context["previous_run"]
+            snapshot = db.execute("SELECT previous_snapshot FROM queue_retries WHERE previous_run=?",
+                                  (previous,)).fetchone()
+            compact = json.loads(snapshot[0]).get("error") == f"Run {previous} failed: {STALL}"
             options["retry_context"]=retry_context
         db.execute("UPDATE queue SET status='running',reservation=?,run_id=NULL,error=NULL WHERE number=?",(reservation,row["number"]))
     try:
-        result=run_once(json.loads(row["payload"])["ticket"],row["repo"],row["base"],state,
+        token = recovering.set(compact)
+        try:
+            result=run_once(json.loads(row["payload"])["ticket"],row["repo"],row["base"],state,
                         "opencode",allow_experimental=True,validate_checks=True,
                         budget=budget,approved_base=row["base"],reserved_run_id=reservation,**options)
+        finally:
+            recovering.reset(token)
         status=result["status"]
         if result.get("run_id")!=reservation:
             raise ValueError("worker reservation mismatch")
@@ -237,6 +251,11 @@ def _dispatch(state, *, adaptive=False):
                         if failed and json.loads(failed["ticket_json"])==ticket and failed["repo"]==row["repo"] and failed["base_sha"]==row["base"]:
                             with closing(db_open(state)) as db, db:
                                 changed=db.execute("UPDATE queue SET status='failed',run_id=?,error=? WHERE number=? AND reservation=? AND status='running'",(reservation,str(exc)[:2000],row["number"],reservation)).rowcount
+                                if changed and adaptive:
+                                    from .memory_recovery import STALL, record
+                                    import time
+                                    if failed["error"] == STALL and str(exc) == f"Run {reservation} failed: {STALL}":
+                                        record(db, row, reservation, time.time())
                             if changed==1:
                                 return {"number":row["number"],"status":"failed","run_id":reservation,"error":str(exc)[:2000]}
             except (OSError,ValueError,TypeError,KeyError,sqlite3.Error):
