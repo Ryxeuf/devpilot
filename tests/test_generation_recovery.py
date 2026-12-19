@@ -1,0 +1,85 @@
+import json
+from pathlib import Path
+from unittest import TestCase
+from unittest.mock import patch
+from tempfile import TemporaryDirectory
+
+from devpilot import (agent_diagnostics, candidate, generation_recovery as gen,
+                      memory_recovery, publisher, queue, retry)
+from test_budget_recovery import RecoveryFixture
+
+RAW=json.dumps({"type":"step_finish","part":{"reason":"length"}})
+
+
+class GenerationEvidence(TestCase):
+    def test_denies_ambiguous_evidence(self):
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            diag=agent_diagnostics.classify(RAW,0,False)
+            events=root/"agent-events.jsonl"
+            events.write_text(RAW)
+            gen.validate_diagnostic(root,gen.LENGTH,diag)
+            for key, value in (("verified_edit",True),("textual_tool_marker",True),("exit_code",1)):
+                with self.assertRaises(ValueError):
+                    gen.validate_diagnostic(root,gen.LENGTH,dict(diag,**{key:value}))
+            for raw in ('', 'bad', '{"type":"error"}\n'+RAW,
+                        '{"type":"tool_use","part":{"tool":"edit"}}\n'+RAW):
+                events.write_text(raw)
+                with self.assertRaises(ValueError):
+                    gen.validate_diagnostic(root,gen.LENGTH,diag)
+
+
+class AutomaticRecovery(RecoveryFixture):
+    def trigger_failure(self, reason=gen.LENGTH):
+        def stop(workspace,evidence,*args,**kwargs):
+            diagnostic=(agent_diagnostics.classify(RAW,0,False) if reason==gen.LENGTH else
+                        dict(category="resource_pressure",reason="memory_stall",verified_edit=False))
+            (evidence/"agent-diagnostic.json").write_text(json.dumps(diagnostic))
+            (evidence/"agent-events.jsonl").write_text(RAW)
+            raise ValueError(reason)
+        with patch.object(candidate,"run_agent",side_effect=stop), patch("devpilot.admission.reason",return_value=None):
+            result=queue.dispatch(self.state,adaptive=True)
+        self.assertEqual(result["status"],"failed",result)
+        return result["run_id"]
+
+    def test_fresh_base_and_delivery_guard(self):
+        first=self.trigger_failure()
+        self.advance()
+        self.assertEqual(gen.advance(self.state)["status"],"pending")
+        self.assert_ready()
+        def fix(workspace,evidence,ticket,feedback,*args,**kwargs):
+            self.assertEqual(feedback,(gen.GUIDANCE,))
+            (workspace/self.f.source).write_text("def increment(n):\n    return n + 1\n")
+        result=self.dispatch(fix)
+        self.assertEqual(result["status"],"validated")
+        self.assertNotEqual(first,result["run_id"])
+        with patch.object(publisher,"fetch_issues",return_value=[self.issue]):
+            publisher.verify_ticket(self.state,result["run_id"])
+            (self.state/"runs"/first/"attempt-01"/"agent-events.jsonl").write_text("changed")
+            with self.assertRaises(ValueError):
+                publisher.verify_ticket(self.state,result["run_id"])
+
+    def test_same_base_retry_once(self):
+        first=self.trigger_failure()
+        self.assertEqual(gen.advance(self.state)["previous_run"],first)
+        self.assert_ready()
+        self.trigger_failure()
+        self.assertIsNone(gen.advance(self.state))
+        self.assertEqual(len(retry.history(self.state)),1)
+
+    def test_changed_authorization(self):
+        self.trigger_failure()
+        self.remote["issue"]["lastEditedAt"]="changed"
+        with self.assertRaises(ValueError):
+            gen.advance(self.state)
+        self.assertIsNone(gen.advance(self.state))
+        self.assertEqual(self.row()["status"],"failed")
+
+    def test_stale_pressure_after_cooldown(self):
+        with patch("time.time",return_value=1000),patch("devpilot.admission.pressure",return_value=0):
+            self.trigger_failure(memory_recovery.STALL)
+            self.advance()
+            self.assertEqual(memory_recovery.advance(self.state,automatic=True)["status"],"deferred")
+            with patch("time.time",return_value=1125):
+                self.assertEqual(memory_recovery.advance(self.state,automatic=True)["status"],"pending")
+        self.assert_ready()

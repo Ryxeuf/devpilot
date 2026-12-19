@@ -52,7 +52,7 @@ def read_evidence(file):
     return raw
 
 
-def manifest(root, *, exhausted=True):
+def manifest(root, *, exhausted=True, automatic_error=None):
     if root.parent.is_symlink():
         raise ValueError("unsafe runs directory")
     trust.private_directory(root)
@@ -77,7 +77,15 @@ def manifest(root, *, exhausted=True):
         return result
     last = attempts[-1]
     diagnostic = json.loads(read_evidence(last/"agent-diagnostic.json"))
-    if (diagnostic.get("category") != "budget_exhausted" or diagnostic.get("verified_edit") is not False
+    if automatic_error:
+        from .generation_recovery import validate_diagnostic
+        if len(attempts)!=1:
+            raise ValueError("only a clean first attempt can be recovered automatically")
+        validate_diagnostic(last,automatic_error,diagnostic)
+        for file in (last/"memory.jsonl",):
+            if file.exists() or file.is_symlink():
+                result[str(file.relative_to(root))]=hashlib.sha256(read_evidence(file)).hexdigest()
+    if ((not automatic_error and diagnostic.get("category") != "budget_exhausted") or diagnostic.get("verified_edit") is not False
             or any((root/name).exists() or (root/name).is_symlink() for name in ("validation.json", "candidate.diff"))):
         raise ValueError("unambiguous terminal budget exhaustion required")
     if any((last/name).exists() or (last/name).is_symlink() for name in ("validation.json", "candidate.diff")):
@@ -119,7 +127,7 @@ def historical(state, row):
     return record
 
 
-def terminal(state, row):
+def terminal(state, row, automatic_error=None):
     run_id = row["run_id"]
     ticket = json.loads(row["payload"])["ticket"]
     with closing(sqlite3.connect((state/"runs.sqlite3").as_uri()+"?mode=ro", uri=True)) as runs:
@@ -127,9 +135,9 @@ def terminal(state, row):
         run = runs.execute("SELECT * FROM runs WHERE id=? AND status='failed' AND finished_at IS NOT NULL", (run_id,)).fetchone()
         if (not run or run["repo"] != row["repo"] or run["base_sha"] != row["base"]
                 or run["ticket_id"] != ticket["id"] or json.loads(run["ticket_json"]) != ticket
-                or run["error"] != ERROR):
+                or run["error"] != (automatic_error or ERROR)):
             raise ValueError("worker identity or terminal error mismatch")
-    return manifest(state/"runs"/run_id)
+    return manifest(state/"runs"/run_id, automatic_error=automatic_error)
 
 
 def unpublished(state, repo, run):
@@ -177,7 +185,11 @@ def compare_policy(record, proposal, state):
         raise ValueError("renewal changes scope, trust or checks")
 
 
-def authorize(state, number, previous_run, digest, *, guidance=None):
+def authorize(state, number, previous_run, digest, *, guidance=None, automatic_error=None):
+    from . import generation_recovery as generation, memory_recovery
+    if automatic_error is not None and (automatic_error not in (generation.LENGTH, memory_recovery.STALL)
+                                        or guidance is not None):
+        raise ValueError("unsupported automatic recovery")
     if type(number) is not int or number < 1 or not re.fullmatch("[a-f0-9]{32}", previous_run or "") or not re.fullmatch("[a-f0-9]{64}", digest or ""):
         raise ValueError("exact issue, run and digest required")
     if guidance is not None and (not isinstance(guidance, str) or not guidance.strip()
@@ -199,7 +211,7 @@ def authorize(state, number, previous_run, digest, *, guidance=None):
         row = db.execute("SELECT * FROM queue WHERE number=?", (number,)).fetchone()
         if (not row or row["status"] != "failed" or row["run_id"] != previous_run
                 or row["reservation"] != previous_run or row["digest"] != digest
-                or row["error"] != f"Run {previous_run} failed: {ERROR}"):
+                or row["error"] != f"Run {previous_run} failed: {automatic_error or ERROR}"):
             raise ValueError("terminal budget failure required")
         row = dict(row)
         if (saved_for(db, number) or db.execute("SELECT 1 FROM queue WHERE status IN ('ready','running','validated')").fetchone()
@@ -208,7 +220,9 @@ def authorize(state, number, previous_run, digest, *, guidance=None):
         if contracts.binding(root, number) is not None:
             raise ValueError("automatic immutable contract required")
         record = historical(root, row)
-        hashes = {"budget": terminal(root, row), "rejected": prior_rejected(root, number)}
+        if automatic_error and db.execute("SELECT 1 FROM queue_retries WHERE number=?", (number,)).fetchone():
+            raise ValueError("prior retry requires manual review")
+        hashes = archive(root,row,automatic_error)
         from .rejected_requalification import verify_archive as verify_rejected
         verify_rejected(root, row, record["provenance"])
         base = publisher.remote_main()
@@ -216,14 +230,19 @@ def authorize(state, number, previous_run, digest, *, guidance=None):
                    if base != row["base"] else provenance.revalidate(root, auto_admission.pending(row), record["provenance"]))
         auto_admission.refresh_base(row["repo"], base)
         proposal = builder.prepare(root, auto_admission.pending(row), current["author"], base)
-        compare_policy(record, proposal, root)
+        if automatic_error:
+            generation.compare(record,proposal,root)
+        else:
+            compare_policy(record, proposal, root)
         unpublished(root, row["repo"], previous_run)
         if publisher.remote_main() != base:
             raise ValueError("remote state changed")
         provenance.revalidate(root, auto_admission.pending(row), current)
-        if {"budget": terminal(root, row), "rejected": prior_rejected(root, number)} != hashes:
+        if archive(root,row,automatic_error) != hashes:
             raise ValueError("terminal evidence changed")
         feedback = GUIDANCE + (" Local diagnostic: "+guidance if guidance else "")
+        if automatic_error:
+            feedback = generation.GUIDANCE if automatic_error==generation.LENGTH else generation.STALL_GUIDANCE
         db.execute("INSERT INTO budget_recoveries VALUES(?,?,?,?,?,?)",
                    (number, previous_run, json.dumps(row, sort_keys=True), json.dumps(hashes, sort_keys=True),
                     json.dumps(current, sort_keys=True), proposal["policy_sha256"]))
@@ -234,6 +253,13 @@ def authorize(state, number, previous_run, digest, *, guidance=None):
                    policy_path=NULL,policy_sha256=NULL,error=NULL WHERE number=?""", (number,))
     return {"number": number, "status": "pending", "previous_run": previous_run, "base": base,
             "policy_sha256": proposal["policy_sha256"], "execution_enabled": False}
+
+
+def archive(root,row,automatic_error):
+    data = {"budget": terminal(root,row,automatic_error), "rejected": prior_rejected(root,row["number"])}
+    if automatic_error:
+        data["automatic_error"] = automatic_error
+    return data
 
 
 def verify_archive(state, row, previous):
@@ -260,7 +286,14 @@ def verify_archive(state, row, previous):
     if reserved is None and (row.get("reservation") or row.get("run_id")):
         raise ValueError("unreserved budget recovery")
     record = historical(root, old)
-    if {"budget": terminal(root, old), "rejected": prior_rejected(root, row["number"])} != json.loads(saved["evidence"]):
+    stored = json.loads(saved["evidence"])
+    error = stored.get("automatic_error")
+    if error:
+        from . import generation_recovery as generation, memory_recovery
+        if (error not in (generation.LENGTH,memory_recovery.STALL)
+                or authorization["diagnostic"] != (generation.GUIDANCE if error==generation.LENGTH else generation.STALL_GUIDANCE)):
+            raise ValueError("invalid recovery guidance")
+    if archive(root,old,error) != stored:
         raise ValueError("budget recovery evidence changed")
     # Reread the immutable old policy/rules even after admission.
     if (record["evidence"]["rules_sha256"] != qualification.load_rules(root)[1]

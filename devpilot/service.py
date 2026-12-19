@@ -125,6 +125,10 @@ def tick(state,*,execute_work=False,stop=None,adaptive=False,auto_deliver=False,
             else:
                 if auto_admit:
                     result["remote_writes"]=None
+                    from .generation_recovery import advance as recover_generation
+                    if not stop.is_set():
+                        result["generation_recovery"]=recover_generation(state)
+                        rows=queue.listing(state)
                     result["requalification"]=requalify(state,rows,stop)
                     rows=queue.listing(state)
                 if auto_deliver:
