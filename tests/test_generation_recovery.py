@@ -11,7 +11,39 @@ from test_budget_recovery import RecoveryFixture
 RAW=json.dumps({"type":"step_finish","part":{"reason":"length"}})
 
 
+def truncated(tool="read", status="completed", marker="<tool_call>"):
+    return "\n".join(map(json.dumps, [
+        {"type":"step_start"},
+        {"type":"tool_use","part":{"tool":tool,"state":{"status":status}}},
+        {"type":"step_finish","part":{"reason":"tool-calls"}},
+        {"type":"step_start"},
+        {"type":"text","part":{"text":marker+" DO NOT REPLAY"}},
+        {"type":"step_finish","part":{"reason":"length"}},
+    ]))
+
+
 class GenerationEvidence(TestCase):
+    def test_issue_75_read_then_truncated_text(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for marker in ("<tool_call>", "<function=edit>"):
+                raw = truncated(marker=marker)
+                (root/"agent-events.jsonl").write_text(raw)
+                diag = agent_diagnostics.classify(raw,0,False)
+                self.assertTrue(diag["textual_tool_marker"])
+                gen.validate_diagnostic(root,gen.LENGTH,diag)
+
+    def test_marker_never_excuses_writes_or_ambiguous_steps(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for raw in (truncated("write"),truncated("edit","error"),truncated("bash"),
+                        truncated(status="error"),truncated()+"\n"+RAW,
+                        truncated().replace("step_start","unknown"),
+                        truncated().replace('"tool": "read"', '"tool":"edit","tool":"read"')):
+                (root/"agent-events.jsonl").write_text(raw)
+                with self.assertRaises(ValueError):
+                    gen.validate_diagnostic(root,gen.LENGTH,agent_diagnostics.classify(raw,0,False))
+
     def test_denies_ambiguous_evidence(self):
         with TemporaryDirectory() as tmp:
             root=Path(tmp)
@@ -30,12 +62,12 @@ class GenerationEvidence(TestCase):
 
 
 class AutomaticRecovery(RecoveryFixture):
-    def trigger_failure(self, reason=gen.LENGTH):
+    def trigger_failure(self, reason=gen.LENGTH, raw=RAW):
         def stop(workspace,evidence,*args,**kwargs):
-            diagnostic=(agent_diagnostics.classify(RAW,0,False) if reason==gen.LENGTH else
+            diagnostic=(agent_diagnostics.classify(raw,0,False) if reason==gen.LENGTH else
                         dict(category="resource_pressure",reason="memory_stall",verified_edit=False))
             (evidence/"agent-diagnostic.json").write_text(json.dumps(diagnostic))
-            (evidence/"agent-events.jsonl").write_text(RAW)
+            (evidence/"agent-events.jsonl").write_text(raw)
             raise ValueError(reason)
         with patch.object(candidate,"run_agent",side_effect=stop), patch("devpilot.admission.reason",return_value=None):
             result=queue.dispatch(self.state,adaptive=True)
@@ -58,6 +90,27 @@ class AutomaticRecovery(RecoveryFixture):
             (self.state/"runs"/first/"attempt-01"/"agent-events.jsonl").write_text("changed")
             with self.assertRaises(ValueError):
                 publisher.verify_ticket(self.state,result["run_id"])
+
+    def test_manual_recovery_after_automatic_refusal_on_previous_version(self):
+        from devpilot import budget_recovery
+        from contextlib import closing
+        first = self.trigger_failure(raw=truncated())
+        with closing(queue.db_open(self.state)) as db, db:
+            db.execute("UPDATE generation_events SET consumed=1")
+        self.advance()
+        self.assertIsNone(gen.advance(self.state))
+        result = budget_recovery.authorize(self.state,49,first,self.digest,automatic_error=gen.LENGTH)
+        self.assertEqual(result["status"],"pending")
+        self.assert_ready()
+        def fix(workspace,evidence,ticket,feedback,*args,**kwargs):
+            self.assertEqual(feedback,(gen.GUIDANCE,))
+            (workspace/self.f.source).write_text("def increment(n):\n    return n + 1\n")
+        result = self.dispatch(fix)
+        self.assertEqual(result["status"],"validated")
+        with patch.object(publisher,"fetch_issues",return_value=[self.issue]):
+            publisher.verify_ticket(self.state,result["run_id"])
+        with self.assertRaises(ValueError):
+            budget_recovery.authorize(self.state,49,first,self.digest,automatic_error=gen.LENGTH)
 
     def test_same_base_retry_once(self):
         first=self.trigger_failure()

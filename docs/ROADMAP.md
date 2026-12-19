@@ -304,3 +304,11 @@ de Rémy restent à confirmer. Aucun ancien échec remis en file implicitement.
 Voir [spécification DA-08](DA08.md). Requalification unique d'une première
 génération tronquée et prise en compte du changement de base après pause mémoire.
 Campagne Archipel #71 à #80. Mesurer les livraisons sans aide et les refus.
+
+## 2026-12-19 · DA-08 — Archipel #75
+
+Une lecture suivie de texte tronqué avec marqueur d’outil provoquait un refus
+de reprise. Voir DA08.md. Vérifier la concordance stricte des événements et du
+diagnostic sans exécuter ni retransmettre le texte. Test de reprise manuelle
+sur base avancée après consommation de l’événement, refus des écritures et du
+rejeu. Le run réel reste à requalifier localement avec retry-generation.

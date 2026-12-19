@@ -43,6 +43,37 @@ def advance(state):
     return authorize(root,row["number"],row["run_id"],row["digest"],automatic_error=LENGTH)
 
 
+def validate_truncated_text(events):
+    """Only completed read-only steps followed by a truncated text step."""
+    phase = "start"
+    reads = 0
+    for event in events:
+        kind = event.get("type")
+        part = event.get("part", {})
+        if not isinstance(part, dict):
+            raise ValueError("invalid event part")
+        if phase == "start" and kind == "step_start":
+            phase = "open"
+        elif phase in ("open", "reading") and kind == "tool_use":
+            state = part.get("state")
+            if (part.get("tool") not in ("read", "grep", "glob")
+                    or not isinstance(state, dict) or state.get("status") != "completed"):
+                raise ValueError("unconfirmed read-only tool")
+            reads += 1
+            phase = "reading"
+        elif phase == "reading" and kind == "step_finish" and part.get("reason") == "tool-calls":
+            phase = "start"
+        elif (reads and phase in ("open", "text") and kind == "text"
+              and isinstance(part.get("text"), str)):
+            phase = "text"
+        elif phase == "text" and kind == "step_finish" and part.get("reason") == "length":
+            phase = "done"
+        else:
+            raise ValueError("ambiguous truncated tool text")
+    if phase != "done":
+        raise ValueError("incomplete truncated tool text")
+
+
 def validate_diagnostic(root, error, diagnostic):
     if error == memory_recovery.STALL:
         if diagnostic != dict(category="resource_pressure",reason="memory_stall",verified_edit=False):
@@ -50,18 +81,27 @@ def validate_diagnostic(root, error, diagnostic):
         return
     from .budget_recovery import read_evidence
     from .agent_diagnostics import classify
-    if error != LENGTH or diagnostic != dict(category="generation_limit", exit_code=0,
-            finish_reason="length", verified_edit=False, textual_tool_marker=False):
+    from .inference import unique_object
+    marker = diagnostic.get("textual_tool_marker") if isinstance(diagnostic, dict) else None
+    if (error != LENGTH or type(marker) is not bool
+            or type(diagnostic.get("exit_code")) is not int or diagnostic.get("verified_edit") is not False
+            or diagnostic != dict(category="generation_limit", exit_code=0,
+                                  finish_reason="length", verified_edit=False, textual_tool_marker=marker)):
         raise ValueError("invalid generation evidence")
     raw = read_evidence(root/"agent-events.jsonl").decode()
+    events = []
     for line in raw.splitlines():
-        event = json.loads(line)
+        event = json.loads(line, object_pairs_hook=unique_object)
+        if marker:
+            events.append(event)
         if not isinstance(event,dict) or event.get("type")=="error":
             raise ValueError("ambiguous OpenCode event")
         if event.get("type")=="tool_use":
             part=event.get("part")
             if not isinstance(part,dict) or part.get("tool") not in ("read","grep","glob"):
                 raise ValueError("potential previous edit")
+    if marker:
+        validate_truncated_text(events)
     if classify(raw,0,False)!=diagnostic:
         raise ValueError("generation event mismatch")
 
