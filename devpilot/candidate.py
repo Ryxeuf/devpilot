@@ -148,11 +148,18 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
     with tempfile.TemporaryDirectory(prefix="devpilot-worker-") as tmp:
         root=Path(tmp)
         cfg=root/"config.json"
-        cfg.write_text(json.dumps(config("edit",budget)))
+        from .memory_recovery import compact_context
+        from .relay import MODEL
+        compact = compact_context()
+        settings = config("edit",budget)
+        if compact:
+            settings["provider"]["devpilot"]["models"][MODEL]["limit"]["context"] = 16384
+        cfg.write_text(json.dumps(settings))
         relaydir=root/"relay"
         relaydir.mkdir(mode=0o700)
         server=GatewayServer(relaydir/"relay.sock",live_enabled=True,metrics_path=evidence/"metrics.jsonl",
                              opencode_enabled=True,tool_policy=WRITE,budget=budget,session=session)
+        server.compact_context = compact
         thread=threading.Thread(target=server.serve_forever,daemon=True)
         thread.start()
         prompt="Modify only these existing files: "+json.dumps(ticket["allowed_paths"])+". Do not execute commands. Task: "+ticket["objective"]+"\nAcceptance criteria: "+json.dumps(ticket["acceptance_criteria"],ensure_ascii=True)

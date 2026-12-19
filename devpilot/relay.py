@@ -113,6 +113,9 @@ class Gateway(BaseHTTPRequestHandler):
                 self.server.quota_refused.set()
                 return self.reply(429, {"error":"session budget exhausted"})
             metrics = {"call":self.server.session.calls,"reserved":obj["max_tokens"]}
+            if self.server.opencode_enabled and getattr(self.server, "compact_context", False):
+                obj = dict(obj, model="archipel-coder-16k:latest")
+                metrics["ollama_context_profile"] = 16384
             started = False
             def emit(frame, deadline):
                 nonlocal started

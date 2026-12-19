@@ -11,8 +11,8 @@ FILE="resources.sqlite3"
 PERIODS={"1h":3600,"24h":86400,"7d":604800,"30d":2592000}
 RAW_KEEP=86400
 ROLLUP_KEEP=2592000
-METRICS=("cpu","ram","swap","gpu","vram","storage","gpu_temp","gpu_watts","disk_read","disk_write")
-UNITS=("%","%","%","%","%","%","°C","W","Mio/s","Mio/s")
+METRICS=("cpu","ram","swap","gpu","vram","storage","gpu_temp","gpu_watts","disk_read","disk_write","psi_full_avg10")
+UNITS=("%","%","%","%","%","%","°C","W","Mio/s","Mio/s","%")
 
 def valid(n):
     return float(n) if type(n) in (float,int) and math.isfinite(n) and n>=0 else None
@@ -21,7 +21,7 @@ def extract(s):
     g=(s.get("gpu") or [{}])[0]
     used,total=valid(g.get("used_mib")),valid(g.get("total_mib"))
     disk=s.get("disk") or {}
-    return {"cpu":valid(s["cpu"].get("cpu")),
+    return {"psi_full_avg10":valid(s.get("psi_full_avg10")), "cpu":valid(s["cpu"].get("cpu")),
             **{k:valid((s.get(k) or {}).get("percent")) for k in ("ram","swap","storage")},
             "gpu":valid(g.get("utilization")),"vram":100*used/total if used is not None and total else None,
             "gpu_temp":valid(g.get("temperature")),"gpu_watts":valid(g.get("watts")),
@@ -42,7 +42,10 @@ def connect(root,write=False):
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA journal_size_limit=1048576")
             db.execute("PRAGMA wal_autocheckpoint=256")
+            db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS samples(ts INTEGER PRIMARY KEY,"+",".join(k+" REAL" for k in METRICS)+")")
+            if "psi_full_avg10" not in {r[1] for r in db.execute("PRAGMA table_info(samples)")}:
+                db.execute("ALTER TABLE samples ADD COLUMN psi_full_avg10 REAL")
             db.execute("CREATE TABLE IF NOT EXISTS rollups(ts INTEGER NOT NULL,metric TEXT NOT NULL,n INTEGER NOT NULL,total REAL NOT NULL,lo REAL NOT NULL,hi REAL NOT NULL,PRIMARY KEY(ts,metric))")
             db.commit()
         else:
@@ -66,7 +69,7 @@ def persist(root,sample,now=None):
         db.execute("DELETE FROM samples WHERE ts<? OR ts>?",(now-RAW_KEEP,now+10))
         db.execute("DELETE FROM rollups WHERE ts<? OR ts>?",(now-ROLLUP_KEEP,now+300))
         db.execute("DELETE FROM samples WHERE ts IN (SELECT ts FROM samples ORDER BY ts DESC LIMIT -1 OFFSET 8641)")
-        db.execute("DELETE FROM rollups WHERE rowid IN (SELECT rowid FROM rollups ORDER BY ts DESC LIMIT -1 OFFSET 86410)")
+        db.execute("DELETE FROM rollups WHERE rowid IN (SELECT rowid FROM rollups ORDER BY ts DESC LIMIT -1 OFFSET 95051)")
     return bool(inserted)
 
 def series(root,start,end,metric,bucket=60):
@@ -75,6 +78,9 @@ def series(root,start,end,metric,bucket=60):
     if not (Path(root)/FILE).exists():
         return []
     with closing(connect(root)) as db:
+        if bucket<300 and metric=="psi_full_avg10" and not any(
+                r[1]==metric for r in db.execute("PRAGMA table_info(samples)")):
+            return []
         if bucket<300:
             q="SELECT ts/?*? AS t,COUNT("+metric+") AS n,SUM("+metric+") AS total,MIN("+metric+") AS lo,MAX("+metric+") AS hi FROM samples WHERE ts>=? AND ts<? AND "+metric+" IS NOT NULL GROUP BY t ORDER BY t"
             rows=db.execute(q,(bucket,bucket,start,end))

@@ -117,19 +117,25 @@ def tick(state,*,execute_work=False,stop=None,adaptive=False,auto_deliver=False,
             if delivery["status"] not in ("published","passed","pending","merged","already_merged"):
                 result["status"]="attention"
         elif execute_work and not stop.is_set() and not snapshot["errors"]:
-            if auto_admit:
-                result["remote_writes"]=None
-                result["requalification"]=requalify(state,rows,stop)
-                rows=queue.listing(state)
-            if auto_deliver:
-                from .contracts import admit
-                result["admission"]=admit(state,rows)
-                if auto_admit and result["admission"] is None:
-                    from .auto_admission import admit as automatic_admit
-                    result["admission"]=automatic_admit(state,rows,stop)
-            result["queue"]=queue.dispatch(state,adaptive=True) if adaptive else queue.dispatch(state)
-            if result["queue"]["status"] in ("rejected","reauthorize","failed"):
-                result["status"]="attention"
+            if adaptive:
+                from .memory_recovery import advance as recover_memory
+                result["memory_recovery"]=recover_memory(state, automatic=auto_admit)
+            if (result.get("memory_recovery") or {}).get("status") == "deferred":
+                result["queue"] = result["memory_recovery"]
+            else:
+                if auto_admit:
+                    result["remote_writes"]=None
+                    result["requalification"]=requalify(state,rows,stop)
+                    rows=queue.listing(state)
+                if auto_deliver:
+                    from .contracts import admit
+                    result["admission"]=admit(state,rows)
+                    if auto_admit and result["admission"] is None:
+                        from .auto_admission import admit as automatic_admit
+                        result["admission"]=automatic_admit(state,rows,stop)
+                result["queue"]=queue.dispatch(state,adaptive=True) if adaptive else queue.dispatch(state)
+                if result["queue"]["status"] in ("rejected","reauthorize","failed"):
+                    result["status"]="attention"
         elif snapshot["errors"]:
             result["status"]="attention"
             result["queue"]={"status":"invalid_issue_snapshot"}

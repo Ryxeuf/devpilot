@@ -110,3 +110,31 @@ class RetryTests(unittest.TestCase):
         self.assertEqual(json.loads(retry.history(self.state)[0]["previous_snapshot"])["status"],"failed")
         with self.assertRaises(ValueError):
             retry.restart_failed(self.state,5,self.run,self.digest)
+
+    def test_pressure_restart_real_queue(self):
+        from devpilot import memory_recovery as recovery
+        policy = self.state/'automatic-contracts'/'fixture'/'policy.json'
+        self.validation.unlink()
+        self.candidate.unlink()
+        with closing(queue.db_open(self.state)) as db, db:
+            db.execute("UPDATE queue SET status='ready',policy_path=?,run_id=NULL,reservation=NULL",(str(policy),))
+        def fail(ticket,repo,base,state,*args,**kwargs):
+            run = kwargs['reserved_run_id']
+            (self.state/'runs'/run).mkdir()
+            with closing(sqlite3.connect(self.state/'runs.sqlite3')) as db, db:
+                for column in ('finished_at','ticket_id','error'):
+                    db.execute('ALTER TABLE runs ADD COLUMN '+column)
+                db.execute("UPDATE runs SET id=?,status='failed',finished_at='now',ticket_id=?,error=?",
+                           (run,ticket['id'],recovery.STALL))
+            raise RuntimeError(f'Run {run} failed: {recovery.STALL}')
+        with patch('devpilot.auto_admission.guard'), patch('devpilot.admission.reason',return_value=None), \
+                patch('devpilot.worker.run_once',side_effect=fail), patch('time.time',return_value=100), \
+                patch('devpilot.admission.pressure',return_value=0):
+            failed = queue.dispatch(self.state,adaptive=True)
+            self.assertEqual(failed['status'],'failed')
+            self.assertEqual(queue.dispatch(self.state)['reason'],'memory_cooldown')
+            self.assertEqual(recovery.advance(self.state,automatic=True)['status'],'deferred')
+            with patch('time.time',return_value=230):
+                self.assertEqual(recovery.advance(self.state,automatic=True)['status'],'ready')
+            self.assertIsNone(recovery.advance(self.state,automatic=True))
+            self.assertEqual(retry.history(self.state)[0]['previous_run'],failed['run_id'])
