@@ -254,6 +254,12 @@ def _dispatch(state, *, adaptive=False):
                                 if changed and adaptive:
                                     from .memory_recovery import STALL, record
                                     import time
+                                    from . import generation_recovery as generation
+                                    if (failed["error"] == generation.LENGTH and
+                                            str(exc) == f"Run {reservation} failed: {generation.LENGTH}" and
+                                            row["policy_path"] and Path(row["policy_path"]).parent.parent ==
+                                            root.resolve()/"automatic-contracts"):
+                                        generation.record(db,row,reservation)
                                     if failed["error"] == STALL and str(exc) == f"Run {reservation} failed: {STALL}":
                                         record(db, row, reservation, time.time())
                             if changed==1:

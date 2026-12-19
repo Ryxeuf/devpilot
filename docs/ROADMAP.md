@@ -298,3 +298,9 @@ Persistent exact merge intent before gh merge; shared publication lock for recon
 #60–62. Détection persistante, pause globale des réservations, reprise bornée,
 historique PSI et profil local réduit facultatif. Installation et mesure sur le PC
 de Rémy restent à confirmer. Aucun ancien échec remis en file implicitement.
+
+## 2026-12-19 · DA-08 — Reprise après génération interrompue
+
+Voir [spécification DA-08](DA08.md). Requalification unique d'une première
+génération tronquée et prise en compte du changement de base après pause mémoire.
+Campagne Archipel #71 à #80. Mesurer les livraisons sans aide et les refus.

@@ -45,7 +45,7 @@ class BudgetEvidenceTests(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("git") and shutil.which("bwrap"), "Git and Bubblewrap required")
-class BudgetRecoveryIntegrationTests(unittest.TestCase):
+class RecoveryFixture(unittest.TestCase):
     def setUp(self):
         f = fixture.QualificationIntegrationTests()
         self.addCleanup(f.doCleanups)
@@ -79,20 +79,6 @@ class BudgetRecoveryIntegrationTests(unittest.TestCase):
         queue.sync(self.state, [self.issue])
         self.digest = self.row()["digest"]
         self.assert_ready()
-        self.first = self.dispatch(self.reject)["run_id"]
-        self.assertEqual(self.row()["status"], "rejected")
-
-        self.advance()
-        self.opt_in(False)
-        rejected_requalification.authorize(self.state, 49, self.first, self.digest)
-        self.assert_ready()
-        self.previous = self.dispatch(self.exhaust)["run_id"]
-        self.old = self.row()
-        self.assertEqual(self.old["status"], "failed")
-        self.assertEqual(self.old["error"], f"Run {self.previous} failed: {recovery.ERROR}")
-        self.opt_in(True)
-        self.archives = {run: self.evidence(run) for run in (self.first, self.previous)}
-
     def private(self, name, obj):
         path = self.f.trust/name
         path.write_text(json.dumps(obj))
@@ -146,6 +132,23 @@ class BudgetRecoveryIntegrationTests(unittest.TestCase):
         # Worktree/workspace contents excluded: evidence bytes and paths retained.
         return {str(p.relative_to(directory)): p.read_bytes() for p in directory.rglob("*")
                 if p.is_file() and not any(part in ("worktree", "workspace") for part in p.relative_to(directory).parts)}
+
+class BudgetRecoveryIntegrationTests(RecoveryFixture):
+    def setUp(self):
+        super().setUp()
+        self.first = self.dispatch(self.reject)["run_id"]
+        self.assertEqual(self.row()["status"], "rejected")
+
+        self.advance()
+        self.opt_in(False)
+        rejected_requalification.authorize(self.state, 49, self.first, self.digest)
+        self.assert_ready()
+        self.previous = self.dispatch(self.exhaust)["run_id"]
+        self.old = self.row()
+        self.assertEqual(self.old["status"], "failed")
+        self.assertEqual(self.old["error"], f"Run {self.previous} failed: {recovery.ERROR}")
+        self.opt_in(True)
+        self.archives = {run: self.evidence(run) for run in (self.first, self.previous)}
 
     def authorize(self, **kw):
         return recovery.authorize(self.state, 49, self.previous, self.digest, **kw)

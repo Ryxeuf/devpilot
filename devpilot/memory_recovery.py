@@ -67,7 +67,14 @@ def advance(state, *, automatic):
         db.execute("UPDATE pressure_events SET released=1 WHERE run=?", (event['run'],))
     if eligible:
         from .auto_admission import guard
-        guard(state, dict(row))
+        try:
+            guard(state, dict(row))
+        except ValueError:
+            from . import publisher, budget_recovery
+            if publisher.remote_main() == row["base"]:
+                raise
+            return budget_recovery.authorize(state,event['number'],event['run'],event['digest'],
+                                             automatic_error=STALL)
         return restart_failed(state, event['number'], event['run'], event['digest'])
     return dict(status='cooldown_complete', number=event['number'], automatic_retry=False)
 
