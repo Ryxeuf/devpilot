@@ -67,7 +67,7 @@ def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experime
             from .generation_recovery import GUIDANCE
             from .budget import Budget
             if retry_context["diagnostic"] == GUIDANCE and budget == Budget(16, 16384, 900):
-                budget = Budget(8, 16384, 900, output=2048)
+                budget = Budget(16, 32768, 900, output=2048) if len(ticket["allowed_paths"]) == 2 else Budget(8, 16384, 900, output=2048)
     elif policy_path is not None:
         raise ValueError('policy requires local-registry profile')
     if validate_checks and policy is None:

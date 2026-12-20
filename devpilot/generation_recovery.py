@@ -71,7 +71,7 @@ def report(state):
                 for status,reason in [outcomes.get(run, ("unknown" if used else "pending", ""))]]
 
 
-def validate_truncated_text(events, *, scoped_edits=False):
+def validate_truncated_text(events, *, scoped_edits=False, completed_only=False):
     """Allow inert text before completed tools, then a separate truncated text step."""
     tools = ("read", "grep", "glob") + (("edit", "write") if scoped_edits else ())
     phase = "start"
@@ -99,6 +99,10 @@ def validate_truncated_text(events, *, scoped_edits=False):
             phase = "done"
         else:
             raise ValueError("ambiguous truncated tool text")
+    if completed_only:
+        if not completed or phase != "start" or scoped_edits:
+            raise ValueError("expected only completed read steps")
+        return
     if phase != "done":
         raise ValueError("incomplete truncated tool text")
 

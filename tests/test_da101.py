@@ -73,3 +73,10 @@ class NarratedSteps(unittest.TestCase):
                        [ok[0],{"type":"text","part":{"text":42}}]+ok[2:]):
             with self.assertRaises(ValueError):
                 gen.validate_truncated_text(events)
+
+    def test_stage_refusal_requires_read_only_steps(self):
+        events = trace([("read", PLAY)]*3)
+        gen.validate_truncated_text(events[:-3], completed_only=True)
+        for malformed in ([],events,events[:-4],trace([("edit",PLAY)])[:-3]):
+            with self.assertRaises(ValueError):
+                gen.validate_truncated_text(malformed, completed_only=True)

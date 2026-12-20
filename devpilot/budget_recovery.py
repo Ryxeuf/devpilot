@@ -268,7 +268,7 @@ def archive(root,row,automatic_error):
     return data
 
 
-def verify_archive(state, row, previous):
+def verify_archive(state, row, previous, *, stage_review=False):
     root = Path(state).resolve()
     with closing(sqlite3.connect((root/"queue.sqlite3").as_uri()+"?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
@@ -276,6 +276,7 @@ def verify_archive(state, row, previous):
         if not saved:
             return
         authorization = db.execute("SELECT * FROM queue_retries WHERE previous_run=?", (saved["previous_run"],)).fetchone()
+        link = db.execute("SELECT * FROM queue_retries WHERE previous_run=?", (authorization["next_run"],)).fetchone() if authorization else None
     old = json.loads(saved["snapshot"])
     pinned = json.loads(saved["provenance"])
     if (previous != pinned or row["digest"] != old["digest"] or row["repo"] != old["repo"]
@@ -286,8 +287,14 @@ def verify_archive(state, row, previous):
             or authorization["previous_snapshot"] != saved["snapshot"]):
         raise ValueError("budget recovery binding changed")
     reserved = authorization["next_run"]
+    if link:
+        from .stage_recovery import check_link
+        check_link(root,row,authorization,link)
+        reserved = link["next_run"]
+    if stage_review and (link or not reserved or row["status"] != "failed"):
+        raise ValueError("stage review requires one failed recovery")
     if reserved is not None and (row.get("reservation") != reserved or row.get("run_id") != reserved
-                                or row["status"] not in ("validated", "delivery_isolated", "done")):
+                                or (not stage_review and row["status"] not in ("validated", "delivery_isolated", "done"))):
         raise ValueError("budget recovery reservation already consumed")
     if reserved is None and (row.get("reservation") or row.get("run_id")):
         raise ValueError("unreserved budget recovery")

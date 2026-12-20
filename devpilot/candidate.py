@@ -233,9 +233,14 @@ def staged_edit(workspace, evidence, ticket, feedback, budget, session):
             directory = evidence / ("stage-%02d" % (index+1))
             directory.mkdir(mode=0o700)
             before = manifest(workspace)
+            available = min(session.attempt_call_limit-session.calls,
+                            (session.attempt_token_limit-session.reserved)//budget.output)
             stage = dict(ticket, allowed_paths=[name], objective=(
                 f"Stage {index+1}/2. Implement only the portion in {name}. "
                 f"The other file {paths[1-index]} is read-only in this stage. "
+                f"At most {available} calls left for this stage. Use at most {max(0, available-3)} "
+                "exploratory calls. Save three for editing and finishing. Locate the named "
+                "function in the current file using the line hints below. Avoid unrelated files. "
                 + ticket["objective"]))
             run_agent(workspace, directory, stage, feedback, budget, session=session)
             changes(before, manifest(workspace), {name})
