@@ -36,7 +36,7 @@ def main():
     review.add_argument("--decision",required=True,choices=("approved","rejected"))
     review.add_argument("--note",required=True)
     queue=sub.add_parser("queue")
-    queue.add_argument("action",choices=("sync","list","authorize","next","drain","recover","retry","retry-new-base","retry-budget","retry-generation","restart-failed","history"))
+    queue.add_argument("action",choices=("sync","list","authorize","next","drain","recover","retry","retry-new-base","retry-budget","retry-generation","generation-report","restart-failed","history"))
     queue.add_argument("--state-dir",required=True,type=state_path)
     queue.add_argument("--number",type=int)
     queue.add_argument("--digest")
@@ -182,6 +182,9 @@ def main():
             elif args.action=="restart-failed":
                 from .retry import restart_failed
                 result=restart_failed(args.state_dir,args.number,args.previous_run,args.digest,guidance=args.diagnostic)
+            elif args.action=="generation-report":
+                from .generation_recovery import report
+                result=report(args.state_dir)
             elif args.action=="retry-generation":
                 from .budget_recovery import authorize
                 from .generation_recovery import LENGTH

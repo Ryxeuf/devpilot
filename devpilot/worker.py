@@ -63,6 +63,11 @@ def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experime
                     approved.calls, approved.tokens, approved.seconds):
                 raise ValueError("session limits differ from local policy")
             budget = approved
+        elif retry_context is not None:
+            from .generation_recovery import GUIDANCE
+            from .budget import Budget
+            if retry_context["diagnostic"] == GUIDANCE and budget == Budget(16, 16384, 900):
+                budget = Budget(8, 16384, 900, output=2048)
     elif policy_path is not None:
         raise ValueError('policy requires local-registry profile')
     if validate_checks and policy is None:

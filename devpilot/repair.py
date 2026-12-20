@@ -70,6 +70,13 @@ def execute(ticket,worktree,validate_checks,event, *, budget=None, policy=None, 
                 break
             from .repair_diagnostics import feedback as safe_feedback
             feedback=tuple(initial_feedback)+safe_feedback(result["check_results"])
+            for item in result["check_results"]:
+                if not item["passed"] and item["id"] in repair["assertion_checks"]:
+                    check = policy.data.get("checks", {}).get(item["id"])
+                    if check:
+                        feedback += ("Read the protected scenarios in "+check["script"]+
+                                     ". Derive values from inputs, including zero and empty cases. "
+                                     "Keep existing output and verify the exact requested labels.",)
             if repair.get("reserve_percent"):
                 feedback+=("Trace both sides of each enclosing conditional. Do not repeat an unreachable guard. Inspect the approved test and relevant source before editing.",)
     if session is not None:

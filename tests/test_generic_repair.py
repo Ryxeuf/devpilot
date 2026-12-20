@@ -29,6 +29,11 @@ class GenericRepairTests(unittest.TestCase):
         with patch("devpilot.repair.run_candidate",side_effect=fake):
             return execute(self.ticket,self.wt,True,lambda *a,**kw:None,policy=policy or self.policy,
                            budget=budget or (Budget(1,1024,30) if exhaust else Budget(8,8192,60)))
+    def test_protected_scenario_feedback(self):
+        self.policy.data["checks"]={"verify":{"script":"test_feature.py"}}
+        self.invoke()
+        self.assertIn("test_feature.py"," ".join(self.calls[1]["feedback"]))
+
     def test_large_output_shared_reservations(self):
         result=self.invoke(exhaust=True,budget=Budget(2,8192,60,4096))
         self.assertEqual(result["shared_budget"]["reserved"],8192)

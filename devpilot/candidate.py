@@ -74,7 +74,10 @@ def selection(ticket, before):
 
 def changes(before,after,allowed):
     if set(before)!=set(after):
-        raise ValueError("creation/deletion of entries not supported")
+        delta = {key: [path[:160] for path in sorted(paths)[:4]]
+                 for key, paths in (("added", after.keys()-before.keys()),
+                                    ("removed", before.keys()-after.keys()))}
+        raise ValueError("creation/deletion of entries not supported: "+json.dumps(delta))
     changed=[]
     for p in sorted(before):
         if before[p]!=after[p]:
@@ -167,8 +170,10 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
         references=reference_paths(ticket,workspace)
         if references:
             prompt += "\nRead-only references relative to /workspace. Use these exact paths if needed: "+json.dumps(references)
+        if evidence.name.startswith("stage-"):
+            prompt += "\nComplete this stage only. Use the current workspace, including prior stage changes."
         if feedback:
-            prompt += '\nPrevious attempt feedback (check identifiers or local diagnostic): '+json.dumps(list(feedback))+'. Start from the original base and correct the task. Do not change tests.'
+            prompt += '\nPrevious attempt feedback (check identifiers or local diagnostic): '+json.dumps(list(feedback))+'. Correct the task in the provided workspace. Do not change tests.'
         # Limit regular output files in the sandbox process, not in the host worker.
         boot="import resource\nresource.setrlimit(resource.RLIMIT_FSIZE,(16*1024*1024,16*1024*1024))\n"+BOOT
         argv=["bwrap","--unshare-all","--die-with-parent","--new-session",
@@ -211,6 +216,37 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
             server.server_close()
 
 
+def staged_edit(workspace, evidence, ticket, feedback, budget, session):
+    """Two scoped calls on a fresh projection, with one shared deadline and quota."""
+    from .streaming import Session
+    if session is None:
+        session = Session(budget.calls, budget.tokens, budget.seconds)
+    paths = ticket["allowed_paths"]
+    ceilings = session.attempt_call_limit, session.attempt_token_limit
+    try:
+        for index, name in enumerate(paths):
+            if index == 0:
+                session.attempt_call_limit = (session.calls + ceilings[0]) // 2
+                session.attempt_token_limit = (session.reserved + ceilings[1]) // 2
+            else:
+                session.attempt_call_limit, session.attempt_token_limit = ceilings
+            directory = evidence / ("stage-%02d" % (index+1))
+            directory.mkdir(mode=0o700)
+            before = manifest(workspace)
+            stage = dict(ticket, allowed_paths=[name], objective=(
+                f"Stage {index+1}/2. Implement only the portion in {name}. "
+                f"The other file {paths[1-index]} is read-only in this stage. "
+                + ticket["objective"]))
+            run_agent(workspace, directory, stage, feedback, budget, session=session)
+            changes(before, manifest(workspace), {name})
+    finally:
+        session.attempt_call_limit, session.attempt_token_limit = ceilings
+        with (evidence/"metrics.jsonl").open("wb") as target:
+            for file in sorted(evidence.glob("stage-*/metrics.jsonl")):
+                with file.open("rb") as source:
+                    shutil.copyfileobj(source, target)
+
+
 def run_candidate(ticket,worktree, *, validate_checks=False, evidence=None, feedback=(), budget=None, policy=None, session=None):
     if ticket.get("profile")=="local-registry" and (policy is None or not validate_checks):
         raise ValueError("local policy and independent checks required")
@@ -228,7 +264,11 @@ def run_candidate(ticket,worktree, *, validate_checks=False, evidence=None, feed
     allowed=selection(ticket,projected)
     workspace=evidence/"workspace"
     copy_workspace(worktree,workspace,projected)
-    run_agent(workspace,evidence,ticket,feedback,budget,**({"session":session} if session is not None else {}))
+    from .generation_recovery import GUIDANCE
+    if policy is not None and budget and GUIDANCE in feedback and len(allowed) == 2:
+        staged_edit(workspace, evidence, ticket, feedback, budget, session)
+    else:
+        run_agent(workspace,evidence,ticket,feedback,budget,**({"session":session} if session is not None else {}))
     after=manifest(workspace)
     changed=changes(projected,after,allowed)
     if manifest(worktree,skip_git=True)!=before:
