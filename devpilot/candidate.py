@@ -300,7 +300,11 @@ def run_candidate(ticket,worktree, *, validate_checks=False, evidence=None, feed
         examples = scenarios(workspace, ticket, policy, (active.get() or {}).get("checks"))
         if examples:
             agent_ticket = dict(ticket, _protected_examples=examples)
-    if staged:
+    from . import functional
+    target = functional.prepare(active.get() or {}, policy, ticket, worktree, workspace, evidence) if staged else None
+    if target:
+        functional.edit(target, workspace, evidence, agent_ticket, feedback, budget, session)
+    elif staged:
         staged_edit(workspace, evidence, agent_ticket, feedback, budget, session)
     else:
         run_agent(workspace,evidence,agent_ticket,feedback,budget,**({"session":session} if session is not None else {}))

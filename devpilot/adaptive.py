@@ -94,7 +94,7 @@ def check_retry_class(reason,counts, *, legacy_only=False):
     if counts["technical"]+counts["functional"]>=3:
         raise ValueError("retry_limit")
     if reason=="assertion":
-        if counts["functional"]>=1:
+        if counts["functional"]>=2:
             raise ValueError("functional_retry_limit")
     elif counts["technical"]>=2 and not legacy_only:
         raise ValueError("technical_retry_limit")
@@ -181,7 +181,9 @@ def reserve(db,row,reservation):
         raise ValueError("adaptive retry unavailable")
     db.execute("UPDATE adaptive_steps SET next_run=? WHERE prior=?", (reservation,item["prior"]))
     proof = json.loads(item["proof"])
-    return dict(level=item["level"], prior=item["prior"], reason=proof["reason"],
+    same_base = json.loads(item["snapshot"])["base"] == row["base"]
+    return dict(rejection=proof if same_base and proof["reason"] == "assertion" else None,
+                level=item["level"], prior=item["prior"], reason=proof["reason"],
                 checks=proof.get("checks",[]),repetitions=proof.get("repetitions",0),
                 checkpoint=proof.get("checkpoint") if json.loads(item["snapshot"])["base"]==row["base"] else None)
 
