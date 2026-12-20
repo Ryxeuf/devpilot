@@ -346,3 +346,7 @@ Mesurer six profils à budget égal sur trois tickets historiques et une répara
 ## DA15.1 — [Évaluation hors ligne et budgets progressifs](DA15-1.md)
 
 Scores diagnostiques distincts de la validation, reprise persistante des essais, gestion de la pression et conventions de projet facultatives. Réévaluation des sept interruptions à effectuer sur le poste.
+
+## DA-16
+
+[Réparation incrémentale](DA16.md) en laboratoire. Qualification locale requise avant une éventuelle intégration au service.

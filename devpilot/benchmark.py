@@ -19,6 +19,9 @@ from .state_path import state_path
 from .streaming import Session
 
 
+from . import lab_incremental as inc
+
+
 def order(profiles, scenarios, repeats):
     for iteration in range(repeats):
         for index, case in enumerate(scenarios):
@@ -61,6 +64,8 @@ def summary(root, rows):
         value=f'{s["correct"]}/{s["total"]}' if s else "—"
         detail=", ".join(s["failed"]) if s else "—"
         lines.append(f'| {r.get("folder",r["case"])} | {r.get("budget",12)} | {r["status"]} | {value} | {detail} |')
+        if "best" in r:
+            lines.append(f'| ↳ {r["parent"] or "base"} → {r["best"] or "base"} | | retenu | {r["best_score"]["correct"]}/{r["best_score"]["total"]} | régressions {", ".join(r["regressions"]) or "—"} |')
     save(root/"report.md","\n".join(lines)+"\n")
 
 
@@ -81,6 +86,7 @@ def baseline(root, case, inputs):
         values = [31,31,31] if case=="repair" else [None]*3
         if lines[0]!="DEVPILOT_VALUES_V1 "+json.dumps(values+[0,1,0,0,1,1,1]):
             raise ValueError("baseline scenarios changed")
+    return review.score(case,inputs,outcome,log)
 
 
 def metrics(folder, samples):
@@ -104,7 +110,7 @@ def metrics(folder, samples):
     return fields
 
 
-def trial(folder, case, inputs, budget):
+def trial(folder, case, inputs, budget, original=None):
     files, ticket, script = inputs
     ws = folder/"workspace"
     cases.materialize(files,ws)
@@ -124,10 +130,14 @@ def trial(folder, case, inputs, budget):
         cases.materialize(files,base)
         (folder/"candidate.diff").write_text(candidate.candidate_diff(base,ws,changed))
         status = "check_error"
-        log = folder/"check.log"
-        outcome = cases.check(ws,script,log)
-        score = review.score(case,inputs,outcome,log)
-        status = "pass" if outcome["passed"] else "rejected"
+        if original is not None:
+            score=review.evaluate(folder,case,original,ws)
+            status="rejected" if score["failed"] else "pass"
+        else:
+            log = folder/"check.log"
+            outcome = cases.check(ws,script,log)
+            score = review.score(case,inputs,outcome,log)
+            status = "pass" if outcome["passed"] else "rejected"
     except (ValueError,OSError,subprocess.SubprocessError) as exc:
         (folder/"failure.txt").write_text(str(exc)[:500])
         diag = folder/"agent-diagnostic.json"
@@ -141,7 +151,7 @@ def trial(folder, case, inputs, budget):
     samples,error = monitor.snapshot()
     if status in ("budget_exhausted","generation_limit"):
         try:
-            score=review.evaluate(folder,case,inputs,ws)
+            score=review.evaluate(folder,case,original or inputs,ws)
         except (ValueError,OSError,subprocess.SubprocessError) as exc:
             (folder/"review-error.txt").write_text(str(exc)[:500])
     return dict(case=case,profile=budget.profile,score=score,publishable=False,seconds=elapsed,status=status,
@@ -159,14 +169,20 @@ def run(args, root):
         args.repeats=saved["repeats"]
     fixtures = {case:cases.inputs(args.repo,case) for case in args.cases}
     preflight=Path(tempfile.mkdtemp(dir=root,prefix="preflight-")) if saved else root
-    for case, inputs in fixtures.items():
-        baseline(preflight,case,inputs)
+    baselines={c:baseline(preflight,c,i) for c,i in fixtures.items()}
     if getattr(args,"rescore",None):
         return review.rescore(source,root,fixtures,rows)
     if args.check:
         print("Baselines OK",*args.cases)
         return
     progressive=getattr(args,"progressive",False)
+    incremental=getattr(args,"incremental",False)
+    if saved:
+        if incremental and not saved.get("incremental"):
+            raise ValueError("cannot switch repair mode")
+        incremental=saved.get("incremental",False)
+    if incremental and progressive:
+        raise ValueError("incompatible plans")
     notes=schedule.conventions(getattr(args,"conventions",None))
     if saved:
         if notes!=saved.get("conventions",{}):
@@ -188,8 +204,9 @@ def run(args, root):
     else:
         save(root/"plan.json",json.dumps(dict(profiles=profiles,version=version,
              commits={k:cases.CASES[k][0] for k in fixtures},repeats=args.repeats,
-             calls=12,tokens=24576,seconds=600,output=2048,progressive=progressive,
+             calls=12,tokens=24576,seconds=600,output=2048,progressive=progressive,incremental=incremental,
              conventions=notes),indent=2))
+    advance=inc.next_budget if incremental else lambda rows:schedule.next_budget(rows,progressive)
     tasks=deque(order(args.profiles,args.cases,args.repeats))
     suspended=Counter()
     cooling=bool(rows and rows[-1]["status"]=="resource_pressure")
@@ -198,7 +215,7 @@ def run(args, root):
         task=tasks.popleft()
         rep,case,key=task
         batch=schedule.history(rows,task)
-        calls=schedule.next_budget(batch,progressive)
+        calls=advance(batch)
         if not calls:
             continue
         if suspended[key]>=2:
@@ -207,7 +224,9 @@ def run(args, root):
             continue
         budget=models.LabBudget(key,calls)
         schedule.stable(root,budget,cooling=cooling)
-        inputs=schedule.prepare(fixtures[case],case,notes,batch[-1] if batch else None)
+        inputs=schedule.prepare(fixtures[case],case,notes,batch[-1] if batch and not incremental else None)
+        if incremental:
+            inputs,previous,parent=inc.prepare(root,case,inputs,batch,baselines[case])
         with queue.queue_lock(args.state_dir), (args.state_dir/"worker.lock").open("a") as lock:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
             gate=adaptive.resources(root,budget)
@@ -220,12 +239,19 @@ def run(args, root):
             folder=Path(tempfile.mkdtemp(dir=root,prefix=f"{rep}-{case}-{key}-b{calls}-"))
             print(folder.name,flush=True)
             try:
-                row=trial(folder,case,inputs,budget)
+                if incremental:
+                    row=trial(folder,case,inputs,budget,fixtures[case])
+                else:
+                    row=trial(folder,case,inputs,budget)
             finally:
                 context=models.unload(budget)
         row.update(repeat=rep,observed_context=context,budget=calls,folder=folder.name)
         if context is not None and context!=budget.context:
             row.update(status="context_mismatch",passed=False)
+        if incremental:
+            if row["status"] in ("pass","rejected"):
+                row["digest"]=inc.digest(folder)
+            inc.record(row,previous,parent)
         rows.append(row)
         summary(root,rows)
         print(json.dumps(row),flush=True)
@@ -235,7 +261,7 @@ def run(args, root):
             tasks=deque([t for t in tasks if t[2]!=key]+[t for t in tasks if t[2]==key])
         if row["status"] in ("context_mismatch","check_error"):
             raise ValueError("campaign stopped: "+row["status"])
-        if schedule.next_budget(batch+[row],progressive):
+        if advance(batch+[row]):
             tasks.append(task)
     if deferred:
         raise ValueError("profiles suspended after repeated pressure, resume later")
@@ -254,6 +280,7 @@ def main():
     mode.add_argument("--run",action="store_true",help="Run sequential cold trials")
     mode.add_argument("--rescore",type=Path,help="Read-only replay of edited workspaces without Ollama")
     mode.add_argument("--resume",type=Path,help="Continue a saved benchmark")
+    parser.add_argument("--incremental",action="store_true",help="DA-16 best candidate and up to three repairs")
     parser.add_argument("--progressive",action="store_true",help="12, 24 and 48 calls on eligible failures")
     parser.add_argument("--conventions",type=Path,help="Local approved JSON notes by case")
     args = parser.parse_args()
