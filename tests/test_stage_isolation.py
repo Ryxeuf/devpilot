@@ -74,7 +74,8 @@ for op in (lambda:b.write_text('wrong'), b.unlink, lambda:b.with_name('extra').t
         adaptive.check_retry_class("assertion",two)
         with self.assertRaisesRegex(ValueError,"technical_retry_limit"):
             adaptive.check_retry_class("budget",two)
+        adaptive.check_retry_class("assertion",dict(technical=0,functional=1))
         with self.assertRaisesRegex(ValueError,"functional_retry_limit"):
-            adaptive.check_retry_class("assertion",dict(technical=0,functional=1))
+            adaptive.check_retry_class("assertion",dict(technical=0,functional=2))
         with self.assertRaisesRegex(ValueError,"retry_limit"):
             adaptive.check_retry_class("assertion",dict(technical=3,functional=0),legacy_only=True)

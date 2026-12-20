@@ -117,12 +117,15 @@ def run_detail(root,run_id):
     from .agent_diagnostics import summarize, classify, transport_summary
     for attempt in range(1,4):
         parts=["runs",run_id,f"attempt-{attempt:02d}"]
-        for stage in ("stage-01","stage-02"):
+        for stage in ("stage-01","stage-02","stage-repair"):
             stage_events=optional_file(root,parts+[stage,"agent-events.jsonl"])
             if stage_events is not None:
                 counts=summarize(stage_events)
                 counts.update(transport_summary(optional_file(root,parts+[stage,"metrics.jsonl"]) or ""))
                 data["evidence"][f"Tentative {attempt} · {stage}"]=json.dumps(counts,indent=2)
+        focus=optional_file(root,parts+["functional.json"])
+        if focus is not None:
+            data["evidence"][f"Tentative {attempt} · réparation ciblée"]=focus
         if optional_file(root,parts+["restored.json"]) is not None:
             data["evidence"][f"Tentative {attempt} · reprise"]="Premier fichier restauré, validation globale requise."
         raw=optional_file(root,parts+["agent-events.jsonl"])
