@@ -338,3 +338,7 @@ Deux reprises fonctionnelles sous plafond cumulé inchangé. Qualification local
 ## DA14 — [Diagnostics de projet et progression fonctionnelle](DA14.md)
 
 Mesures numériques protégées, reprise textuelle à budget constant et dernière réparation conditionnelle. Remplace le ciblage métier de DA13. Qualification sur nouvelles exécutions requise.
+
+## DA15 — [Comparaison des profils Ollama](DA15.md)
+
+Mesurer six profils à budget égal sur trois tickets historiques et une réparation reconstituée. Conserver le modèle actuel jusqu’aux mesures locales.
