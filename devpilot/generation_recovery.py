@@ -72,10 +72,10 @@ def report(state):
 
 
 def validate_truncated_text(events, *, scoped_edits=False):
-    """Only completed read-only steps followed by a truncated text step."""
+    """Allow inert text before completed tools, then a separate truncated text step."""
     tools = ("read", "grep", "glob") + (("edit", "write") if scoped_edits else ())
     phase = "start"
-    reads = 0
+    completed = 0
     for event in events:
         kind = event.get("type")
         part = event.get("part", {})
@@ -83,19 +83,19 @@ def validate_truncated_text(events, *, scoped_edits=False):
             raise ValueError("invalid event part")
         if phase == "start" and kind == "step_start":
             phase = "open"
-        elif phase in ("open", "reading") and kind == "tool_use":
+        elif phase in ("open", "text", "reading") and kind == "tool_use":
             state = part.get("state")
             if (part.get("tool") not in tools
                     or not isinstance(state, dict) or state.get("status") != "completed"):
-                raise ValueError("unconfirmed read-only tool")
-            reads += 1
+                raise ValueError("unconfirmed tool")
+            completed += 1
             phase = "reading"
         elif phase == "reading" and kind == "step_finish" and part.get("reason") == "tool-calls":
             phase = "start"
-        elif (reads and phase in ("open", "text") and kind == "text"
+        elif (phase in ("open", "text") and kind == "text"
               and isinstance(part.get("text"), str)):
             phase = "text"
-        elif phase == "text" and kind == "step_finish" and part.get("reason") == "length":
+        elif completed and phase == "text" and kind == "step_finish" and part.get("reason") == "length":
             phase = "done"
         else:
             raise ValueError("ambiguous truncated tool text")
