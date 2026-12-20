@@ -66,6 +66,14 @@ def board(rows,f,slug="archipel"):
         body+='<details class="lane"'+(' open' if items else '')+'><summary><strong>'+e(label)+'</strong> <small>'+str(len(items))+'</small></summary>'
         for row in items:
             body+='<article class="ticket"><small>#'+e(row["number"])+' · Priorité '+e(row["priority"])+'</small><p><strong>'+e(row["ticket_id"] or "Ticket "+str(row["number"]))+'</strong></p><p>'+e(row["objective"])+'</p>'+pill(row["status"])
+            if row.get("adaptive"):
+                plan=row["adaptive"]
+                body+='<p>DA11 · '+e(plan["status"])+' · <a href="/resource-history">Ressources</a></p>'
+                if "level" in plan:
+                    from .adaptive import LEVELS
+                    level=plan["level"]
+                    calls,tokens,seconds,_=LEVELS[level]
+                    body+=f'<small>Reprise {int(plan["ordinal"])+int(plan.get("legacy",0))}/3 · N{int(level)} · {calls} appels · {tokens} tokens · {seconds//60} min</small>'
             if row.get("run_id"):
                 body+=' · '+link_run(row["run_id"])
             body+='</article>'

@@ -31,6 +31,8 @@ def db_open(state):
     for name in ('policy_path','policy_sha256','reservation'):
         if name not in columns:
             db.execute('ALTER TABLE queue ADD COLUMN '+name+' TEXT')
+    from .adaptive import schema
+    schema(db)
     db.commit()
     return db
 
@@ -104,6 +106,7 @@ def sync(state,issues):
             retired=db.execute("SELECT binding FROM requalifications WHERE number=?",(old["number"],)).fetchall()
             retired += db.execute("SELECT snapshot FROM rejected_requalifications WHERE number=?",(old["number"],)).fetchall()
             retired += db.execute("SELECT snapshot FROM budget_recoveries WHERE number=?",(old["number"],)).fetchall()
+            retired += db.execute("SELECT snapshot FROM adaptive_steps WHERE number=?",(old["number"],)).fetchall()
             if retired and (new is None or any(json.loads(r[0])["digest"]!=new[1] for r in retired)):
                 db.execute("UPDATE queue SET status='withdrawn',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL,error='requalification contract withdrawn or changed' WHERE number=?",(old["number"],))
                 continue
@@ -112,7 +115,9 @@ def sync(state,issues):
             elif new[1]!=old["digest"] or old["status"]=="withdrawn":
                 db.execute("UPDATE queue SET digest=?,payload=?,priority=?,deps=?,status='pending',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL WHERE number=?",(*new[1:],old["number"]))
         for row in rows.values():
-            db.execute("INSERT OR IGNORE INTO queue(number,digest,payload,priority,deps,status) VALUES(?,?,?,?,?,'pending')",row)
+            created = db.execute("INSERT OR IGNORE INTO queue(number,digest,payload,priority,deps,status) VALUES(?,?,?,?,?,'pending')",row)
+            if created.rowcount and db.execute("SELECT 1 FROM adaptive_settings WHERE id=1 AND future=1").fetchone():
+                db.execute("INSERT OR IGNORE INTO adaptive_targets VALUES(?,?,1,'watching','')",row[:2])
     return {"imported":len(rows),"errors":errors,"execution_enabled":False}
 
 def listing(state):
@@ -144,7 +149,7 @@ def authorize(state,number,digest,repo,base,policy_path=None,*,expected_policy=N
         if expected_policy is not None and policy_digest!=expected_policy:
             raise ValueError("policy differs from local authorization")
         from .budget_recovery import saved_for
-        if saved_for(db, number):
+        if saved_for(db, number) or db.execute("SELECT 1 FROM adaptive_steps WHERE number=?",(number,)).fetchone():
             from .auto_admission import guard
             guard(state, dict(row, repo=str(repo), base=base, policy_path=policy_path,
                               policy_sha256=policy_digest))
@@ -198,6 +203,16 @@ def _dispatch(state, *, adaptive=False):
             except (OSError,ValueError) as exc:
                 db.execute("UPDATE queue SET status='pending',base=NULL,repo=NULL,policy_path=NULL,policy_sha256=NULL,reservation=NULL,error=? WHERE number=?",(str(exc)[:2000],row["number"]))
                 return {"status":"reauthorize","number":row["number"],"reason":str(exc)}
+        from . import adaptive as plans
+        chain = plans.steps(db,row["number"])
+        if chain:
+            if not plans.enabled(db,row):
+                return {"number":row["number"],"status":"deferred","reason":"adaptive_paused"}
+            budget = plans.PlanBudget(*plans.LEVELS[chain[-1]["level"]])
+            delay = plans.resources(state,budget)
+            if delay:
+                db.execute("UPDATE adaptive_targets SET status='deferred',reason=? WHERE number=?",(delay,row["number"]))
+                return {"number":row["number"],"status":"deferred","reason":delay}
         if adaptive:
             from .admission import reason
             if ticket.get("profile")!="local-registry":
@@ -219,14 +234,30 @@ def _dispatch(state, *, adaptive=False):
                                   (previous,)).fetchone()
             compact = json.loads(snapshot[0]).get("error") == f"Run {previous} failed: {STALL}"
             options["retry_context"]=retry_context
+        plan = plans.reserve(db,row,reservation)
+        if plan:
+            if retry_context:
+                raise ValueError("conflicting retry reservations")
+            compact = plan["reason"] == "memory"
+            options["retry_context"] = {"previous_run":plan["prior"],"diagnostic":
+                "Use the protected acceptance scenarios. Preserve existing behavior. "
+                "Make an early minimal edit and avoid repeated searches."}
+            if plan["checks"]:
+                scripts = [policy.data["checks"][name]["script"] for name in plan["checks"]]
+                options["retry_context"]["diagnostic"] += " Read these protected assertion scenarios: "+json.dumps(scripts)
+            if plan["repetitions"] or plan["reason"]=="budget":
+                options["retry_context"]["diagnostic"] += " Skip broad exploration. Read only the indicated range, then edit."
+            db.execute("UPDATE adaptive_targets SET status='reserved',reason='' WHERE number=?", (row["number"],))
         db.execute("UPDATE queue SET status='running',reservation=?,run_id=NULL,error=NULL WHERE number=?",(reservation,row["number"]))
     try:
+        scope = plans.active.set(plan)
         token = recovering.set(compact)
         try:
             result=run_once(json.loads(row["payload"])["ticket"],row["repo"],row["base"],state,
                         "opencode",allow_experimental=True,validate_checks=True,
                         budget=budget,approved_base=row["base"],reserved_run_id=reservation,**options)
         finally:
+            plans.active.reset(scope)
             recovering.reset(token)
         status=result["status"]
         if result.get("run_id")!=reservation:
@@ -255,7 +286,7 @@ def _dispatch(state, *, adaptive=False):
                                     from .memory_recovery import STALL, record
                                     import time
                                     from . import generation_recovery as generation
-                                    if (failed["error"] == generation.LENGTH and
+                                    if (not plans.enabled(db,row) and failed["error"] == generation.LENGTH and
                                             str(exc) == f"Run {reservation} failed: {generation.LENGTH}" and
                                             row["policy_path"] and Path(row["policy_path"]).parent.parent ==
                                             root.resolve()/"automatic-contracts"):
@@ -269,6 +300,7 @@ def _dispatch(state, *, adaptive=False):
         raise
     with closing(db_open(state)) as db, db:
         db.execute("UPDATE queue SET status=?,run_id=? WHERE number=? AND reservation=? AND status='running'",(status,result["run_id"],row["number"],reservation))
+        db.execute("UPDATE adaptive_targets SET status=? WHERE number=? AND enabled=1",(status,row["number"]))
     return {"number":row["number"],**result}
 
 def queue_lock(state):

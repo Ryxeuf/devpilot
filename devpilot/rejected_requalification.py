@@ -26,6 +26,8 @@ def authorize(state, number, previous_run, digest):
         with closing(queue.db_open(root)) as db,db:
             tables(db)
             db.execute("BEGIN IMMEDIATE")
+            from .adaptive import exclude_overlap
+            exclude_overlap(db,number)
             row=db.execute("SELECT * FROM queue WHERE number=?",(number,)).fetchone()
             if not row or row["status"]!="rejected" or row["run_id"]!=previous_run or row["reservation"]!=previous_run or row["digest"]!=digest:
                 raise ValueError("rejected reservation mismatch")
@@ -106,7 +108,12 @@ def verify_archive(state,row,previous):
     if not path.is_file():
         return
     from .budget_recovery import verify_archive as verify_budget_archive
-    verify_budget_archive(state,row,previous)
+    from .adaptive import verify
+    origin = verify(root,row,previous)
+    if origin:
+        verify_budget_archive(state,*origin,adaptive_review=True)
+    else:
+        verify_budget_archive(state,row,previous)
     with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True)) as db:
         db.row_factory=sqlite3.Row
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='rejected_requalifications' AND type='table'").fetchone():

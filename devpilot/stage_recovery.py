@@ -91,6 +91,8 @@ def authorize(state, number, run, digest):
         db = stack.enter_context(closing(queue.db_open(root)))
         stack.enter_context(db)
         db.execute("BEGIN IMMEDIATE")
+        from .adaptive import exclude_overlap
+        exclude_overlap(db,number)
         row = db.execute("SELECT * FROM queue WHERE number=? AND run_id=? AND digest=?", (number,run,digest)).fetchone()
         saved = recovery.saved_for(db,number)
         if (not row or not saved or json.loads(saved["evidence"]).get("automatic_error") != generation.LENGTH
