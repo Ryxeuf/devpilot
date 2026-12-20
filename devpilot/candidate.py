@@ -185,7 +185,15 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
 
 def _run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
     from .stage_focus import excerpt, mounts
+    from .lab_profiles import LabBudget
     bindings = mounts(workspace,ticket,evidence.name.startswith('stage-'))
+    if type(budget) is LabBudget:
+        # A lab cannot write any projected dependency or test, even transiently.
+        bindings = ["--ro-bind", str(workspace), "/workspace"]
+        for path in ticket["allowed_paths"]:
+            if not approved_path(path):
+                raise ValueError("invalid laboratory edit")
+            bindings.extend(mounts(workspace,dict(allowed_paths=[path]),True)[3:])
     preview = excerpt(workspace, ticket) if evidence.name.startswith("stage-") else ""
     executable=shutil.which("opencode")
     if not executable:
@@ -199,7 +207,7 @@ def _run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
         cfg=root/"config.json"
         from .memory_recovery import compact_context
         from .relay import MODEL
-        compact = compact_context()
+        compact = type(budget) is not LabBudget and compact_context()
         settings = config("edit",budget)
         if compact:
             settings["provider"]["devpilot"]["models"][MODEL]["limit"]["context"] = 16384

@@ -116,7 +116,11 @@ class Gateway(BaseHTTPRequestHandler):
             if self.server.tool_policy and getattr(self.server, "staged", False):
                 from .stage_focus import restrict
                 restrict(obj, self.server.session, metrics, self.server.stage_start)
-            if self.server.opencode_enabled and getattr(self.server, "compact_context", False):
+            from .lab_profiles import LabBudget
+            if type(self.server.budget) is LabBudget and self.server.tool_policy:
+                obj = dict(obj, model=self.server.budget.alias)
+                metrics["lab_profile"] = self.server.budget.profile
+            elif self.server.opencode_enabled and getattr(self.server, "compact_context", False):
                 obj = dict(obj, model="archipel-coder-16k:latest")
                 metrics["ollama_context_profile"] = 16384
             started = False
