@@ -312,3 +312,9 @@ de reprise. Voir DA08.md. Vérifier la concordance stricte des événements et d
 diagnostic sans exécuter ni retransmettre le texte. Test de reprise manuelle
 sur base avancée après consommation de l’événement, refus des écritures et du
 rejeu. Le run réel reste à requalifier localement avec retry-generation.
+
+## DA10 — Reprise après interruption et qualification sur DA09
+
+Voir [DA10](DA10.md). Observer séparément les refus, les autorisations et les
+livraisons. Conserver les dix tickets de référence et mesurer le résultat
+après reprise sur les six restants. Cible de huit livraisons, non mesurée.

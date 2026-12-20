@@ -48,7 +48,16 @@ def board(rows,f,slug="archipel"):
     path="/projects/"+slug
     options='<option value="">Tous les statuts</option>'+''.join('<option value="'+e(s)+'"'+(' selected' if f["status"]==s else '')+'>'+e(s)+'</option>' for _,states in GROUPS for s in states)
     body='<h2 id="backlog">Kanban</h2><form class="filters" method="get" action="'+e(path)+'"><label>Recherche<input name="q" maxlength="120" value="'+e(f["q"])+'"></label><label>Statut<select name="status">'+options+'</select></label><label>Priorité minimale<input type="number" min="0" max="100" name="priority" value="'+e(f["priority"])+'"></label><button type="submit">Filtrer</button><a href="'+e(path)+'">Réinitialiser</a></form>'
-    body+='<p class="muted">'+str(len(selected))+' / '+str(len(rows))+' tickets chargés (200 maximum). Lecture seule, déplacement automatique selon le statut enregistré.</p><div class="kanban">'
+    body+='<p class="muted">'+str(len(selected))+' / '+str(len(rows))+' tickets chargés (200 maximum). Lecture seule, déplacement automatique selon le statut enregistré.</p>'
+    counts = {status: sum(r["status"] == status for r in selected)
+              for status in ("done", "rejected", "failed")}
+    total = sum(counts.values())
+    if total:
+        rate = 100 * counts["done"] / total
+        summary = (f'Livrés {counts["done"]}/{total} ({rate:.0f} %) · '
+                   f'Rejetés {counts["rejected"]} · Échecs {counts["failed"]}')
+        body += '<p>' + summary + '</p>'
+    body += '<div class="kanban">'
     groups=list(GROUPS)+[("Autres",tuple(sorted({r["status"] for r in selected}-{s for _,states in GROUPS for s in states})))]
     for label,states in groups:
         if not states:

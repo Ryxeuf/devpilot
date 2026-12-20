@@ -44,3 +44,11 @@ class ReceptionTests(unittest.TestCase):
         data = self.data(); _, first = self.parse(data)
         _, second = r.parse(data, [], lambda p: b"changed")
         self.assertNotEqual(first, second)
+
+    def test_expanded_capacity(self):
+        spec = self.data()["checks"]["reception-demo"]
+        data = {"version":1,"checks":{f"reception-{i}":spec for i in range(96)}}
+        self.assertEqual(len(self.parse(data)[0]),96)
+        data["checks"]["reception-extra"]=spec
+        with self.assertRaises(ValueError):
+            self.parse(data)

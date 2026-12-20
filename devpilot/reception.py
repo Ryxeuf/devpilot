@@ -42,7 +42,7 @@ def load(state):
 
 
 def parse(data, editable, read_blob):
-    if not isinstance(data, dict) or set(data) != {"version", "checks"} or type(data["version"]) is not int or data["version"] != 1 or not isinstance(data["checks"], dict) or len(data["checks"]) > 32:
+    if not isinstance(data, dict) or set(data) != {"version", "checks"} or type(data["version"]) is not int or data["version"] != 1 or not isinstance(data["checks"], dict) or len(data["checks"]) > 96:
         raise ValueError("invalid reception manifest")
     checks, rules = {}, {}
     for name, spec in data["checks"].items():

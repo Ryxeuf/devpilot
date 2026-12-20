@@ -17,6 +17,7 @@ class ViewTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 filters(query)
     def test_board_escaping(self):
+        self.assertIn("Livrés 1/1",board(self.rows,filters("")))
         html=board(self.rows,filters(""))
         self.assertIn("&lt;script&gt;Atlas",html)
         self.assertNotIn("<script>",html)

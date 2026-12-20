@@ -52,7 +52,7 @@ def read_evidence(file):
     return raw
 
 
-def manifest(root, *, exhausted=True, automatic_error=None):
+def manifest(root, *, exhausted=True, automatic_error=None, partial_row=None):
     if root.parent.is_symlink():
         raise ValueError("unsafe runs directory")
     trust.private_directory(root)
@@ -77,15 +77,21 @@ def manifest(root, *, exhausted=True, automatic_error=None):
         return result
     last = attempts[-1]
     diagnostic = json.loads(read_evidence(last/"agent-diagnostic.json"))
+    from .generation_recovery import LENGTH, verify_partial
+    partial = (automatic_error == LENGTH and partial_row is not None
+               and isinstance(diagnostic,dict) and diagnostic.get("verified_edit") is True)
     if automatic_error:
         from .generation_recovery import validate_diagnostic
         if len(attempts)!=1:
             raise ValueError("only a clean first attempt can be recovered automatically")
-        validate_diagnostic(last,automatic_error,diagnostic)
+        if partial:
+            result["partial_manifest"] = verify_partial(last, diagnostic, partial_row)
+        else:
+            validate_diagnostic(last,automatic_error,diagnostic)
         for file in (last/"memory.jsonl",):
             if file.exists() or file.is_symlink():
                 result[str(file.relative_to(root))]=hashlib.sha256(read_evidence(file)).hexdigest()
-    if ((not automatic_error and diagnostic.get("category") != "budget_exhausted") or diagnostic.get("verified_edit") is not False
+    if ((not automatic_error and diagnostic.get("category") != "budget_exhausted") or (not partial and diagnostic.get("verified_edit") is not False)
             or any((root/name).exists() or (root/name).is_symlink() for name in ("validation.json", "candidate.diff"))):
         raise ValueError("unambiguous terminal budget exhaustion required")
     if any((last/name).exists() or (last/name).is_symlink() for name in ("validation.json", "candidate.diff")):
@@ -137,7 +143,7 @@ def terminal(state, row, automatic_error=None):
                 or run["ticket_id"] != ticket["id"] or json.loads(run["ticket_json"]) != ticket
                 or run["error"] != (automatic_error or ERROR)):
             raise ValueError("worker identity or terminal error mismatch")
-    return manifest(state/"runs"/run_id, automatic_error=automatic_error)
+    return manifest(state/"runs"/run_id, automatic_error=automatic_error, partial_row=row)
 
 
 def unpublished(state, repo, run):

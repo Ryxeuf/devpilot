@@ -40,11 +40,40 @@ def advance(state):
             return None
         # A refusal or crash must not keep the service in a hot retry loop.
         db.execute("UPDATE generation_events SET consumed=1 WHERE number=?", (row["number"],))
-    return authorize(root,row["number"],row["run_id"],row["digest"],automatic_error=LENGTH)
+    try:
+        result = authorize(root,row["number"],row["run_id"],row["digest"],automatic_error=LENGTH)
+    except Exception as exc:
+        record_outcome(root, row, "refused", str(exc))
+        raise
+    record_outcome(root, row, "authorized", "")
+    return result
 
 
-def validate_truncated_text(events):
+def record_outcome(root, row, status, reason):
+    with closing(queue.db_open(root)) as db, db:
+        db.execute("""CREATE TABLE IF NOT EXISTS generation_outcomes(
+            run TEXT PRIMARY KEY, status TEXT NOT NULL, reason TEXT NOT NULL)""")
+        db.execute("INSERT INTO generation_outcomes VALUES(?,?,?)",
+                   (row["run_id"], status, reason[:300]))
+
+
+def report(state):
+    import sqlite3
+    path = Path(state).resolve()/"queue.sqlite3"
+    with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True)) as db:
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if "generation_events" not in tables:
+            return []
+        outcomes = dict((run, (status, reason)) for run,status,reason in
+                        db.execute("SELECT run,status,reason FROM generation_outcomes")) if "generation_outcomes" in tables else {}
+        return [dict(number=n, previous_run=run, status=status, reason=reason)
+                for n,run,used in db.execute("SELECT number,run,consumed FROM generation_events ORDER BY number")
+                for status,reason in [outcomes.get(run, ("unknown" if used else "pending", ""))]]
+
+
+def validate_truncated_text(events, *, scoped_edits=False):
     """Only completed read-only steps followed by a truncated text step."""
+    tools = ("read", "grep", "glob") + (("edit", "write") if scoped_edits else ())
     phase = "start"
     reads = 0
     for event in events:
@@ -56,7 +85,7 @@ def validate_truncated_text(events):
             phase = "open"
         elif phase in ("open", "reading") and kind == "tool_use":
             state = part.get("state")
-            if (part.get("tool") not in ("read", "grep", "glob")
+            if (part.get("tool") not in tools
                     or not isinstance(state, dict) or state.get("status") != "completed"):
                 raise ValueError("unconfirmed read-only tool")
             reads += 1
@@ -116,3 +145,43 @@ def compare(record, proposal, state):
             or record["evidence"]["catalog_sha256"]!=hashlib.sha256(
                 contract_builder.canonical(catalog.load(state)).encode()).hexdigest()):
         raise ValueError("automatic retry must preserve policy and checks")
+
+
+def verify_partial(directory, diagnostic, row):
+    """Archive a scoped interrupted edit. Never copy or execute it."""
+    import hashlib
+    from . import candidate, registry, agent_diagnostics
+    from .budget_recovery import read_evidence
+    from .inference import unique_object
+    ticket = json.loads(row["payload"])["ticket"]
+    policy = registry.load(row["policy_path"], row["repo"], row["base"], ticket)
+    if policy.digest != row["policy_sha256"]:
+        raise ValueError("partial edit policy changed")
+    original = policy.projection(candidate.manifest(directory.parent/"worktree", skip_git=True))
+    allowed = candidate.selection(ticket, original)
+    after = candidate.manifest(directory/"workspace")
+    changed = set(candidate.changes(original, after, allowed))
+    raw = read_evidence(directory/"agent-events.jsonl").decode()
+    if (type(diagnostic.get("exit_code")) is not int or diagnostic.get("finish_reason") != "length"
+            or type(diagnostic.get("textual_tool_marker")) is not bool
+            or diagnostic != agent_diagnostics.classify(raw, 0, True)):
+        raise ValueError("partial edit diagnostic mismatch")
+    edits = set()
+    events = []
+    for line in raw.splitlines():
+        event = json.loads(line, object_pairs_hook=unique_object)
+        if not isinstance(event, dict) or not isinstance(event.get("part", {}), dict):
+            raise ValueError("invalid partial event")
+        part = event.get("part", {})
+        if event.get("type") == "tool_use" and part.get("tool") in ("edit", "write"):
+            state = part.get("state")
+            args = state.get("input") if isinstance(state,dict) else None
+            name = args.get("filePath") if isinstance(args,dict) else None
+            if not isinstance(name,str) or name.removeprefix("/workspace/") not in allowed:
+                raise ValueError("unapproved partial edit")
+            edits.add(name.removeprefix("/workspace/"))
+        events.append(event)
+    validate_truncated_text(events, scoped_edits=True)
+    if edits != changed:
+        raise ValueError("partial edit trace mismatch")
+    return hashlib.sha256(json.dumps(after, sort_keys=True).encode()).hexdigest()
