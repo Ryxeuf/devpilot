@@ -31,6 +31,8 @@ def retry(state, number, previous_run, digest, diagnostic):
             raise ValueError("remote ticket withdrawn or changed")
         with closing(queue.db_open(root)) as db, db:
             db.execute("BEGIN IMMEDIATE")
+            from .adaptive import exclude_overlap
+            exclude_overlap(db,number)
             history_table(db)
             from .budget_recovery import saved_for
             if saved_for(db, number):
@@ -122,6 +124,8 @@ def restart_failed(state, number, previous_run, digest, *, guidance=None):
         base = remote_main()
         with closing(queue.db_open(root)) as db, db:
             db.execute("BEGIN IMMEDIATE")
+            from .adaptive import exclude_overlap
+            exclude_overlap(db,number)
             history_table(db)
             from .budget_recovery import saved_for
             if saved_for(db, number):

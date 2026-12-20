@@ -26,6 +26,8 @@ def authorize(state, number, previous_run, digest):
         with closing(queue.db_open(root)) as db,db:
             tables(db)
             db.execute("BEGIN IMMEDIATE")
+            from .adaptive import exclude_overlap
+            exclude_overlap(db,number)
             row=db.execute("SELECT * FROM queue WHERE number=?",(number,)).fetchone()
             if not row or row["status"]!="rejected" or row["run_id"]!=previous_run or row["reservation"]!=previous_run or row["digest"]!=digest:
                 raise ValueError("rejected reservation mismatch")

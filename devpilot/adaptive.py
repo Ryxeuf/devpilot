@@ -68,8 +68,11 @@ def configure(root, number, run, digest, enable):
 
 def report(root):
     with closing(queue.db_open(root)) as db:
+        from .retry import history_table
+        history_table(db)
         return [dict(r) for r in db.execute("""SELECT t.number,t.enabled,t.status,t.reason,
-          q.status AS queue_status, q.run_id, s.ordinal,s.level,s.prior,s.next_run
+          q.status AS queue_status, q.run_id,
+          (SELECT count(*) FROM queue_retries r WHERE r.number=t.number)+coalesce(s.ordinal,0) AS retries,s.level,s.prior,s.next_run
           FROM adaptive_targets t JOIN queue q USING(number)
           LEFT JOIN adaptive_steps s ON s.number=t.number AND s.ordinal=(
              SELECT max(ordinal) FROM adaptive_steps WHERE number=t.number)
@@ -122,7 +125,9 @@ def verify(root,row,previous):
     if not chain:
         return None
     from .adaptive_proof import inspect
-    if not previous or len(chain)>3:
+    if not previous or len(chain)>3 or (chain[-1]["next_run"] is None and row["status"] not in ("pending","ready")):
+        raise ValueError("invalid adaptive reservation")
+    if chain[-1]["next_run"] is not None and row["status"] not in ("failed","rejected","validated","done","delivery_isolated"):
         raise ValueError("invalid adaptive authorization")
     records = []
     for i,step in enumerate(chain):
@@ -139,6 +144,8 @@ def verify(root,row,previous):
         if proof != json.loads(step["proof"]) or step["level"] != decision(proof,records,legacy_cost(root,row["number"])):
             raise ValueError("adaptive evidence changed")
         history.unpublished(root,old["repo"],old["run_id"])
+        if proof.get("restored") and (not records or records[-1].get("checkpoint")!=proof["restored"]):
+            raise ValueError("checkpoint chain mismatch")
         records.append(dict(proof,level=step["level"]))
     first = json.loads(chain[0]["snapshot"])
     return first,history.historical(root,first)["provenance"]
@@ -169,7 +176,7 @@ def advance(root, rows):
             continue
         try:
             return schedule(root,row)
-        except (ValueError, KeyError, TypeError, OSError, IndexError) as exc:
+        except (ValueError, KeyError, TypeError, OSError, IndexError, AttributeError, RecursionError) as exc:
             with closing(queue.db_open(root)) as db, db:
                 db.execute("UPDATE adaptive_targets SET status='blocked',reason=? WHERE number=?",
                            (str(exc)[:180],row["number"]))
@@ -203,6 +210,8 @@ def schedule(root,row):
         prior = verify(root,row,record["provenance"]) or (row,record["provenance"])
         history.verify_archive(root,*prior,adaptive_review=True)
         proof = inspect(root,row,record)
+        if proof.get("restored") and (not chain or json.loads(chain[-1]["proof"]).get("checkpoint")!=proof["restored"]):
+            raise ValueError("checkpoint ancestry mismatch")
         level = decision(proof,[dict(json.loads(s["proof"]),level=s["level"]) for s in chain],legacy_cost(root,n))
         reason = resources(root,PlanBudget(*LEVELS[level]))
         if reason:
@@ -253,3 +262,8 @@ def legacy_cost(root, number):
         tokens += budgets[0]["tokens"]
         seconds += budgets[0]["seconds"]
     return len(ids),tokens,seconds
+
+
+def exclude_overlap(db,number):
+    if db.execute("SELECT 1 FROM adaptive_steps WHERE number=?",(number,)).fetchone():
+        raise ValueError("adaptive history already bound")

@@ -85,7 +85,13 @@ def inspect(root,row,record):
     if row["error"]!=f"Run {run} failed: {error}" or error not in (history.ERROR,generation.LENGTH,memory_recovery.STALL):
         raise ValueError("nonrecoverable failure")
     stages = sorted(attempt.glob("stage-*"))
-    if stages and (len(paths)!=2 or stages not in ([attempt/"stage-01"],[attempt/"stage-01",attempt/"stage-02"])):
+    resumed = stages == [attempt/"stage-02"]
+    if resumed:
+        marker = json.loads(read(attempt/"restored.json"))
+        if len(paths)!=2 or marker != {"path":paths[0],"sha":after[paths[0]][2]} or paths[0] not in changed:
+            raise ValueError("restored file changed")
+        proof.update(restored=marker,checkpoint=marker)
+    elif stages and (len(paths)!=2 or stages not in ([attempt/"stage-01"],[attempt/"stage-01",attempt/"stage-02"])):
         raise ValueError("unexpected stages")
     for folder in [directory,attempt]+stages:
         trust.private_directory(folder)
@@ -95,7 +101,7 @@ def inspect(root,row,record):
     last = stages[-1] if stages else attempt
     diag = json.loads(read(last/"agent-diagnostic.json"),object_pairs_hook=registry.unique_object)
     queries = []
-    for index,folder in enumerate(stages or [attempt]):
+    for index,folder in enumerate(stages or [attempt],start=int(resumed)):
         edits = set()
         raw = read(folder/"agent-events.jsonl")
         for line in raw.splitlines():
@@ -123,9 +129,14 @@ def inspect(root,row,record):
             if (edits!={paths[0]} or first!=agent_diagnostics.classify(raw.decode(),0,True)
                     or first["category"]!="completed" or first["finish_reason"]!="stop"):
                 raise ValueError("incomplete checkpoint")
-            proof["checkpoint"] = {"path":paths[0],"sha":after[paths[0]][2]}
+            stamp = folder/"checkpoint.json"
+            if stamp.exists() or stamp.is_symlink():
+                marker = json.loads(read(stamp))
+                if marker != {"path":paths[0],"sha":after[paths[0]][2]}:
+                    raise ValueError("first stage modified after completion")
+                proof["checkpoint"] = marker
             read(folder/"metrics.jsonl")
-    if set(changed)-set(paths[:len(stages)] if stages else paths):
+    if not resumed and set(changed)-set(paths[:len(stages)] if stages else paths):
         raise ValueError("unstaged change")
     if error==history.ERROR:
         metrics = lines(last/"metrics.jsonl")
@@ -152,6 +163,8 @@ def restore(root, plan, workspace, name):
     source = root/"runs"/plan["prior"]/"attempt-01"/"workspace"/name
     if source.resolve()!=source or source.is_symlink():
         raise ValueError("unsafe checkpoint")
+    if source.stat().st_size>candidate.MAX_FILE:
+        raise ValueError("oversized checkpoint")
     content = source.read_bytes()
     if len(content)>candidate.MAX_FILE or sha(content)!=checkpoint["sha"]:
         raise ValueError("checkpoint changed")

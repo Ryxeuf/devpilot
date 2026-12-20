@@ -73,7 +73,7 @@ def board(rows,f,slug="archipel"):
                     from .adaptive import LEVELS
                     level=plan["level"]
                     calls,tokens,seconds,_=LEVELS[level]
-                    body+=f'<small>Reprise {int(plan["ordinal"])}/3 · N{int(level)} · {calls} appels · {tokens} tokens · {seconds//60} min</small>'
+                    body+=f'<small>Reprise {int(plan["ordinal"])+int(plan.get("legacy",0))}/3 · N{int(level)} · {calls} appels · {tokens} tokens · {seconds//60} min</small>'
             if row.get("run_id"):
                 body+=' · '+link_run(row["run_id"])
             body+='</article>'

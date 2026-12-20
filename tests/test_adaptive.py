@@ -132,3 +132,34 @@ class Integration(RecoveryFixture):
         self.dispatch(invalid)
         self.assertEqual(a.advance(self.state,[self.row()])["status"],"blocked")
         self.assertIsNone(a.advance(self.state,[self.row()]))
+
+    def test_existing_generation_and_stage_chain(self):
+        from devpilot import agent_diagnostics, stage_recovery, generation_recovery
+        def truncate(workspace,evidence,*args,**kwargs):
+            raw="\n".join(map(json.dumps,trace([("read",self.f.source)])))
+            (evidence/"agent-events.jsonl").write_text(raw)
+            (evidence/"agent-diagnostic.json").write_text(json.dumps(agent_diagnostics.classify(raw,0,False)))
+            raise ValueError(generation_recovery.LENGTH)
+        with patch.object(candidate,"run_agent",side_effect=truncate),patch("devpilot.admission.reason",return_value=None):
+            first=queue.dispatch(self.state,adaptive=True)
+        self.assertEqual(first["status"],"failed",first)
+        self.assertEqual(generation_recovery.advance(self.state)["status"],"pending")
+        self.assert_ready()
+        def legacy(workspace,evidence,*args,**kwargs):
+            try:
+                self.quota(workspace,evidence)
+            finally:
+                metrics=[dict(call=i,reserved=2048,status="complete") for i in range(1,5)]
+                metrics.append(dict(status="budget_refused",reasons=["attempt_calls","attempt_tokens"],calls=4,reserved=8192))
+                (evidence/"metrics.jsonl").write_text("\n".join(map(json.dumps,metrics)))
+        second=self.dispatch(legacy)
+        stage_recovery.authorize(self.state,49,second["run_id"],self.digest)
+        third=self.dispatch(self.quota)
+        a.configure(self.state,49,third["run_id"],self.digest,True)
+        self.advance()
+        plan=a.advance(self.state,[self.row()])
+        self.assertEqual(plan.get("level"),3,plan)
+        self.assert_ready()
+        fourth=self.dispatch(self.quota)
+        self.assertEqual(fourth["status"],"failed",fourth)
+        self.assertEqual(a.advance(self.state,[self.row()])["reason"],"retry_limit")

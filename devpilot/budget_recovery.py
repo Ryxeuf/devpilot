@@ -214,6 +214,8 @@ def authorize(state, number, previous_run, digest, *, guidance=None, automatic_e
         tables(db)
         retry.history_table(db)
         db.execute("BEGIN IMMEDIATE")
+        from .adaptive import exclude_overlap
+        exclude_overlap(db,number)
         row = db.execute("SELECT * FROM queue WHERE number=?", (number,)).fetchone()
         if (not row or row["status"] != "failed" or row["run_id"] != previous_run
                 or row["reservation"] != previous_run or row["digest"] != digest

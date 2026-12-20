@@ -77,10 +77,11 @@ def snapshot(root):
     backlog=rows(root,"queue.sqlite3","queue","SELECT number,priority,deps,status,COALESCE(run_id,CASE WHEN status='running' THEN reservation END) AS run_id,base,payload FROM queue ORDER BY priority DESC,number LIMIT ?",(LIMIT,))
     plans=rows(root,"queue.sqlite3","adaptive_targets","SELECT number,status,enabled FROM adaptive_targets LIMIT ?",(LIMIT,))
     levels=rows(root,"queue.sqlite3","adaptive_steps","SELECT number,ordinal,level FROM adaptive_steps ORDER BY ordinal DESC LIMIT ?",(LIMIT*3,))
+    legacy=rows(root,"queue.sqlite3","queue_retries","SELECT number,count(*) AS total FROM queue_retries GROUP BY number LIMIT ?",(LIMIT,))
     for row in backlog:
         target=next((x for x in plans if x["number"]==row["number"]),None)
         if target:
-            row["adaptive"]=dict(target,**next((x for x in levels if x["number"]==row["number"]),{}))
+            row["adaptive"]=dict(target,legacy=next((x["total"] for x in legacy if x["number"]==row["number"]),0),**next((x for x in levels if x["number"]==row["number"]),{}))
     runs=rows(root,"runs.sqlite3","runs","SELECT id,ticket_id,status,started_at,finished_at FROM runs ORDER BY started_at DESC LIMIT ?",(LIMIT,))
     reviews=rows(root,"runs.sqlite3","reviews","SELECT run_id,decision FROM reviews LIMIT ?",(LIMIT,))
     decisions={row["run_id"]:row["decision"] for row in reviews}

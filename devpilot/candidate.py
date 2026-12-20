@@ -259,7 +259,10 @@ def staged_edit(workspace, evidence, ticket, feedback, budget, session):
                 "function in the current file using the line hints below. Avoid unrelated files. "
                 + ticket["objective"]))
             run_agent(workspace, directory, stage, feedback, budget, session=session)
-            changes(before, manifest(workspace), {name})
+            after = manifest(workspace)
+            changes(before, after, {name})
+            if index == 0:
+                (directory/"checkpoint.json").write_text(json.dumps({"path":name,"sha":after[name][2]}))
     finally:
         session.attempt_call_limit, session.attempt_token_limit = ceilings
         with (evidence/"metrics.jsonl").open("wb") as target:
