@@ -70,13 +70,34 @@ def report(root):
     with closing(queue.db_open(root)) as db:
         from .retry import history_table
         history_table(db)
-        return [dict(r) for r in db.execute("""SELECT t.number,t.enabled,t.status,t.reason,
+        result = [dict(r) for r in db.execute("""SELECT t.number,t.enabled,t.status,t.reason,
           q.status AS queue_status, q.run_id,
           (SELECT count(*) FROM queue_retries r WHERE r.number=t.number)+coalesce(s.ordinal,0) AS retries,s.level,s.prior,s.next_run
           FROM adaptive_targets t JOIN queue q USING(number)
           LEFT JOIN adaptive_steps s ON s.number=t.number AND s.ordinal=(
              SELECT max(ordinal) FROM adaptive_steps WHERE number=t.number)
           ORDER BY t.number""")]
+        for item in result:
+            counts = retry_counts(db,item["number"])
+            item.update(counts)
+        return result
+
+
+def retry_counts(db,number):
+    classes = [json.loads(row[0]).get("status")=="rejected" for row in
+               db.execute("SELECT previous_snapshot FROM queue_retries WHERE number=?", (number,))]
+    classes += [json.loads(step["proof"])["reason"]=="assertion" for step in steps(db,number)]
+    return dict(technical=classes.count(False),functional=classes.count(True))
+
+
+def check_retry_class(reason,counts, *, legacy_only=False):
+    if counts["technical"]+counts["functional"]>=3:
+        raise ValueError("retry_limit")
+    if reason=="assertion":
+        if counts["functional"]>=1:
+            raise ValueError("functional_retry_limit")
+    elif counts["technical"]>=2 and not legacy_only:
+        raise ValueError("technical_retry_limit")
 
 
 def steps(db, number):
@@ -212,6 +233,7 @@ def schedule(root,row):
         proof = inspect(root,row,record)
         if proof.get("restored") and (not chain or json.loads(chain[-1]["proof"]).get("checkpoint")!=proof["restored"]):
             raise ValueError("checkpoint ancestry mismatch")
+        check_retry_class(proof["reason"],retry_counts(db,n),legacy_only=not chain)
         level = decision(proof,[dict(json.loads(s["proof"]),level=s["level"]) for s in chain],legacy_cost(root,n))
         reason = resources(root,PlanBudget(*LEVELS[level]))
         if reason:

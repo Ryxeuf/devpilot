@@ -328,3 +328,5 @@ DA10.3 — [Contexte par fichier et outils disponibles en fin d’étape](DA10.m
 ## DA11 — [Reprise automatique sous plafonds matériels](DA11.md)
 
 Activation locale, historique persistant, reprise par fichier, contrôle de stagnation et suivi des niveaux. Qualification des tickets 100 et 101 attendue sur le poste.
+
+DA11.1 — [Montage par fichier, scénarios protégés et décompte des reprises](DA11.md). Les runs 100 et 101 restent archivés.
