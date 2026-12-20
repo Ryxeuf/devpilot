@@ -80,6 +80,13 @@ def report(root):
         for item in result:
             counts = retry_counts(db,item["number"])
             item.update(counts)
+            chain = steps(db,item["number"])
+            if chain:
+                report = json.loads(chain[-1]["proof"]).get("measurement")
+                if report:
+                    item["prior_cases"] = dict(passed=len(report["passed"]),
+                                               failed=len(report["errors"]),
+                                               first_failure=report["errors"][0][0])
         return result
 
 
@@ -90,11 +97,11 @@ def retry_counts(db,number):
     return dict(technical=classes.count(False),functional=classes.count(True))
 
 
-def check_retry_class(reason,counts, *, legacy_only=False):
+def check_retry_class(reason,counts, *, legacy_only=False, progress=False):
     if counts["technical"]+counts["functional"]>=3:
         raise ValueError("retry_limit")
     if reason=="assertion":
-        if counts["functional"]>=2:
+        if counts["functional"]>=2 and not progress:
             raise ValueError("functional_retry_limit")
     elif counts["technical"]>=2 and not legacy_only:
         raise ValueError("technical_retry_limit")
@@ -167,6 +174,10 @@ def verify(root,row,previous):
         history.unpublished(root,old["repo"],old["run_id"])
         if proof.get("restored") and (not records or records[-1].get("checkpoint")!=proof["restored"]):
             raise ValueError("checkpoint chain mismatch")
+        if proof["reason"]=="assertion" and sum(r["reason"]=="assertion" for r in records)>=2:
+            from .observations import improved
+            if old["base"]!=step["base"] or not improved(records[-1],proof):
+                raise ValueError("unverified functional progress")
         records.append(dict(proof,level=step["level"]))
     first = json.loads(chain[0]["snapshot"])
     return first,history.historical(root,first)["provenance"]
@@ -235,13 +246,18 @@ def schedule(root,row):
         proof = inspect(root,row,record)
         if proof.get("restored") and (not chain or json.loads(chain[-1]["proof"]).get("checkpoint")!=proof["restored"]):
             raise ValueError("checkpoint ancestry mismatch")
-        check_retry_class(proof["reason"],retry_counts(db,n),legacy_only=not chain)
+        from .observations import improved
+        progress = bool(chain and improved(json.loads(chain[-1]["proof"]), proof))
+        counts = retry_counts(db,n)
+        check_retry_class(proof["reason"],counts,legacy_only=not chain,progress=progress)
         level = decision(proof,[dict(json.loads(s["proof"]),level=s["level"]) for s in chain],legacy_cost(root,n))
         reason = resources(root,PlanBudget(*LEVELS[level]))
         if reason:
             db.execute("UPDATE adaptive_targets SET status='deferred',reason=? WHERE number=?", (reason,n))
             return dict(number=n,status="deferred",reason=reason)
         base = publisher.remote_main()
+        if counts["functional"] >= 2 and proof["reason"]=="assertion" and base!=row["base"]:
+            raise ValueError("progress base changed")
         pending = auto_admission.pending(row)
         if base == row["base"]:
             current = provenance.revalidate(root,pending,record["provenance"])

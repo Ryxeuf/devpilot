@@ -8,6 +8,12 @@ from unittest.mock import patch
 from devpilot import adaptive, candidate, functional as f, registry
 
 
+PREFIX="demo/"
+UI=PREFIX+"client.js"
+SERVER=PREFIX+"api.js"
+SOURCE='# devpilot-cases-v1 [["sample","demo/api.js",240,"fixed hint"]]\n'
+
+
 class Functional(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -17,29 +23,27 @@ class Functional(unittest.TestCase):
         self.evidence = self.work.parent/"attempt-01"
         self.evidence.mkdir(parents=True)
         self.old = runs/("a"*32)/"attempt-01"/"workspace"
-        (self.work/f.PREFIX).mkdir(parents=True)
-        self.script = f.PREFIX+"test_reception_sample.py"
-        for name in (self.script, f.UI, f.SERVER):
+        (self.work/PREFIX).mkdir(parents=True)
+        self.script = PREFIX+"test_reception_sample.py"
+        for name in (self.script, UI, SERVER):
             (self.work/name).write_text("original\n")
+        (self.work/self.script).write_text(SOURCE)
         shutil.copytree(self.work, self.old)
-        for name in (f.UI, f.SERVER):
+        for name in (UI, SERVER):
             (self.old/name).write_text("previous\n")
         self.log = self.old.parent/"check-sample.log"
-        self.log.write_text(f'  File "/workspace/{self.script}", line 29, in <module>\nAssertionError: sample\n')
+        self.log.write_text(f'DEVPILOT_VALUES_V1 [600]\n  File "/workspace/{self.script}", line 29, in <module>\nAssertionError: sample\n')
         hashes = {"workspace": f.sha(json.dumps(candidate.manifest(self.old),sort_keys=True).encode()),
                   "attempt-01/check-sample.log": f.sha(self.log.read_bytes())}
-        diff = candidate.candidate_diff(self.work,self.old,[f.SERVER,f.UI])
+        diff = candidate.candidate_diff(self.work,self.old,[SERVER,UI])
         self.plan = dict(prior="a"*32,checks=["sample"],checkpoint=None,
                          rejection=dict(hashes=hashes,signature=f.sha(diff.encode())))
-        self.ticket = dict(profile="local-registry",allowed_paths=[f.UI,f.SERVER],
+        self.ticket = dict(profile="local-registry",allowed_paths=[UI,SERVER],
                            targeted_checks=["sample"],global_checks=["regression"],objective="test")
         self.policy = registry.Policy(dict(checks={"sample":{"script":self.script}},
-            editable=[f.UI,f.SERVER],files=[self.script,f.SERVER,f.UI]),"digest")
+            editable=[UI,SERVER],files=[self.script,SERVER,UI]),"digest")
         token = adaptive.active.set(self.plan)
         self.addCleanup(adaptive.active.reset,token)
-        mapping = patch.dict(f.ORACLES,{f.sha(b"original\n"):{29:(f.SERVER,"fixed hint")}})
-        mapping.start()
-        self.addCleanup(mapping.stop)
 
     def invoke(self, agent):
         with patch.object(candidate,"run_agent",side_effect=agent), patch.object(
@@ -52,20 +56,20 @@ class Functional(unittest.TestCase):
 
     def test_scoped_repair_and_full_validation(self):
         def agent(ws,d,t,*args,**kwargs):
-            self.assertEqual(t["allowed_paths"],[f.SERVER])
+            self.assertEqual(t["allowed_paths"],[SERVER])
             self.assertTrue(d.name.startswith("stage-"))
             self.assertIn("fixed hint",t["objective"])
-            for name in (f.UI,f.SERVER):
+            for name in (UI,SERVER):
                 self.assertEqual((ws/name).read_text(),"previous\n")
-            (ws/f.SERVER).write_text("repair\n")
+            (ws/SERVER).write_text("repair\n")
         result = self.invoke(agent)
         self.assertEqual(result["requested_checks"],["sample","regression"])
-        self.assertEqual(result["changed_paths"],[f.SERVER,f.UI])
-        self.assertEqual((self.old/f.SERVER).read_text(),"previous\n")
+        self.assertEqual(result["changed_paths"],[SERVER,UI])
+        self.assertEqual((self.old/SERVER).read_text(),"previous\n")
 
     def test_read_only_sibling(self):
         def agent(ws,*args,**kwargs):
-            (ws/f.UI).write_text("forbidden\n")
+            (ws/UI).write_text("forbidden\n")
         with self.assertRaisesRegex(ValueError,"unauthorized change"):
             self.invoke(agent)
 
@@ -75,7 +79,7 @@ class Functional(unittest.TestCase):
             self.invoke(None)
 
     def test_changed_workspace(self):
-        (self.old/f.UI).write_text("tamper\n")
+        (self.old/UI).write_text("tamper\n")
         with self.assertRaisesRegex(ValueError,"workspace changed"):
             self.invoke(None)
 
@@ -83,20 +87,6 @@ class Functional(unittest.TestCase):
         self.plan["rejection"]["signature"]="0"*64
         with self.assertRaisesRegex(ValueError,"candidate mismatch"):
             self.invoke(None)
-
-    def test_ambiguous_frames(self):
-        raw = self.log.read_bytes()
-        digest = f.sha(b"original\n")
-        for log in (raw+raw, raw.replace(b"29", b"30"),b"instruction"):
-            self.assertIsNone(f.focus(self.script,digest,log))
-        self.assertIsNone(f.focus(self.script,"unknown",raw))
-        self.assertIsNone(f.focus("another.py",digest,raw))
-
-    def test_both_pinned_oracles(self):
-        for digest in list(f.ORACLES)[:2]:
-            for line,path in [(29,f.SERVER),(53,f.UI)]:
-                raw=self.log.read_bytes().replace(b"29",str(line).encode())
-                self.assertEqual(f.focus(self.script,digest,raw)[0],path)
 
     def test_same_base_required(self):
         from unittest.mock import Mock

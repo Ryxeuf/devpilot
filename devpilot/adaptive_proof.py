@@ -76,10 +76,19 @@ def inspect(root,row,record):
         for name in failed:
             rule = rules[name]
             log = attempt/("check-"+name+".log")
-            read(log)
+            raw_log = read(log)
             if (rule["expected"]!="assertion" or policy["checks"][name]["runtime"]!="python3"
                     or not repair_diagnostics.matches_assertion(log,rule["assertion"])):
                 raise ValueError("unqualified assertion")
+        if len(failed)==1 and len(paths) in (1,2):
+            from .observations import measure
+            script = policy["checks"][name]["script"]
+            source = (attempt/"workspace"/script).read_bytes()
+            if sha(source)!=before[script][2]:
+                raise ValueError("diagnostic script mismatch")
+            report = measure(source, raw_log, allowed)
+            if report:
+                proof["measurement"] = dict(report,contract=[row["base"],sha(source)])
         return dict(proof,reason="assertion",signature=digest,checks=failed)
     error = worker["error"]
     if row["error"]!=f"Run {run} failed: {error}" or error not in (history.ERROR,generation.LENGTH,memory_recovery.STALL):

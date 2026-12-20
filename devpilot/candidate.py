@@ -141,6 +141,49 @@ def reference_paths(ticket,workspace):
 
 
 def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
+    """Retry a text-only response once within the same inference reservation."""
+    if not budget or ticket.get("profile") != "local-registry":
+        return _run_agent(workspace,evidence,ticket,feedback,budget,session)
+    from .streaming import Session
+    from .agent_diagnostics import classify
+    if session is None:
+        session = Session(budget.calls,budget.tokens,budget.seconds)
+    before = manifest(workspace)
+    try:
+        return _run_agent(workspace,evidence,ticket,feedback,budget,session)
+    except ValueError as exc:
+        if str(exc)!="agent did not complete an edit: textual_tool_call; inspect evidence":
+            raise
+        if (session.refusal or session.calls+2 > session.attempt_call_limit
+                or session.reserved+2*budget.output > session.attempt_token_limit
+                or time.monotonic() >= session.deadline or manifest(workspace)!=before):
+            raise
+        from .budget_recovery import read_evidence
+        from .registry import unique_object
+        raw = read_evidence(evidence/"agent-events.jsonl").decode()
+        diag = json.loads(read_evidence(evidence/"agent-diagnostic.json"),object_pairs_hook=unique_object)
+        if (diag!=classify(raw,0,False) or diag["category"]!="textual_tool_call"
+                or diag["finish_reason"]!="stop"):
+            raise
+        for line in raw.splitlines():
+            event = json.loads(line,object_pairs_hook=unique_object)
+            if event["type"]=="tool_use":
+                part = event["part"]
+                if part["tool"] not in ("read","grep","glob") or part["state"]["status"]!="completed":
+                    raise
+            elif event["type"] not in ("text","step_start","step_finish"):
+                raise
+    archive = evidence/"text-only"
+    archive.mkdir(mode=0o700)
+    for name in ("agent-events.jsonl","agent-diagnostic.json","stderr.log"):
+        if (evidence/name).is_file():
+            (evidence/name).rename(archive/name)
+    message = ("Previous output was text only. Start with a short read, then invoke "
+               "the native edit tool. Never print XML, JSON tool calls or a patch.")
+    return _run_agent(workspace,evidence,ticket,tuple(feedback)+(message,),budget,session)
+
+
+def _run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
     from .stage_focus import excerpt, mounts
     bindings = mounts(workspace,ticket,evidence.name.startswith('stage-'))
     preview = excerpt(workspace, ticket) if evidence.name.startswith("stage-") else ""
@@ -301,7 +344,7 @@ def run_candidate(ticket,worktree, *, validate_checks=False, evidence=None, feed
         if examples:
             agent_ticket = dict(ticket, _protected_examples=examples)
     from . import functional
-    target = functional.prepare(active.get() or {}, policy, ticket, worktree, workspace, evidence) if staged else None
+    target = functional.prepare(active.get() or {}, policy, ticket, worktree, workspace, evidence) if policy and budget and active.get() else None
     if target:
         functional.edit(target, workspace, evidence, agent_ticket, feedback, budget, session)
     elif staged:

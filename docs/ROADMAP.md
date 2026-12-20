@@ -334,3 +334,7 @@ DA11.1 — [Montage par fichier, scénarios protégés et décompte des reprises
 ## DA13 — [Réparation fonctionnelle ciblée](DA13.md)
 
 Deux reprises fonctionnelles sous plafond cumulé inchangé. Qualification locale attendue sur Archipel #112 et #113.
+
+## DA14 — [Diagnostics de projet et progression fonctionnelle](DA14.md)
+
+Mesures numériques protégées, reprise textuelle à budget constant et dernière réparation conditionnelle. Remplace le ciblage métier de DA13. Qualification sur nouvelles exécutions requise.
