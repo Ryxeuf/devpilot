@@ -78,7 +78,7 @@ class Benchmark(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root=Path(tmp.name)
         self.files={cases.UI:b"before\n","test.py":b"protected\n"}
-        self.inputs=(self.files,dict(allowed_paths=[cases.UI]),"test.py")
+        self.inputs=(self.files,dict(allowed_paths=[cases.UI],objective="sample"),"test.py")
 
     def test_schedule(self):
         tasks=list(lab.order(list("ABCDEF"),list(cases.CASES),2))
@@ -150,7 +150,7 @@ class Benchmark(unittest.TestCase):
                 lab,"baseline"), patch.object(models,"api",return_value={"models":[]}), patch.object(
                 models,"prepare",return_value={}), patch.object(models,"unload",side_effect=lambda b:b.context) as unload, patch.object(
                 lab.adaptive,"resources",return_value=None), patch.object(lab,"Monitor",return_value=monitor), patch.object(
-                lab.candidate,"run_agent",side_effect=fake), patch.object(cases,"check",return_value={"passed":True}), patch("builtins.print"):
+                lab.candidate,"run_agent",side_effect=fake), patch.object(cases,"check",return_value={"passed":True}), patch.object(lab.review,"score",return_value={"correct":1,"total":1,"failed":[]}),patch("builtins.print"):
             lab.run(args,self.root)
         results=json.loads((self.root/"results.json").read_text())
         self.assertEqual(len(results),24)

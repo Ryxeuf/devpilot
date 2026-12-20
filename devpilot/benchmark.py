@@ -13,6 +13,8 @@ import time
 from . import adaptive, agent_diagnostics, candidate, lab_cases as cases, lab_profiles as models
 from . import m2_profile, queue, trust
 from .resources import Monitor
+from . import lab_review as review, lab_schedule as schedule
+from .budget_recovery import read_evidence
 from .state_path import state_path
 from .streaming import Session
 
@@ -26,9 +28,9 @@ def order(profiles, scenarios, repeats):
 
 
 def save(path, data):
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(data)
-    tmp.replace(path)
+    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False,mode="w") as tmp:
+        tmp.write(data)
+    Path(tmp.name).replace(path)
 
 
 def summary(root, rows):
@@ -52,6 +54,13 @@ def summary(root, rows):
         statuses = Counter(r["status"] for r in batch)
         outcomes = ", ".join(f"{n} {status}" for status,n in sorted(statuses.items()))
         lines.append(f"- {key} — {statuses['pass']}/{len(batch)} réussis ({outcomes})")
+    lines.extend(["","## Détail par essai","","Les scores interrompus sont uniquement diagnostiques.",
+                  "", "| Essai | Budget | Statut | Score | Cas en échec |","|---|---|---|---|---|"])
+    for r in rows:
+        s=r.get("score")
+        value=f'{s["correct"]}/{s["total"]}' if s else "—"
+        detail=", ".join(s["failed"]) if s else "—"
+        lines.append(f'| {r.get("folder",r["case"])} | {r.get("budget",12)} | {r["status"]} | {value} | {detail} |')
     save(root/"report.md","\n".join(lines)+"\n")
 
 
@@ -102,10 +111,10 @@ def trial(folder, case, inputs, budget):
     before = candidate.manifest(ws)
     session = Session(budget.calls,budget.tokens,budget.seconds)
     monitor = Monitor(folder,interval=2)
-    # Cover the full 600 second window, including cold loading.
-    monitor.history = deque(maxlen=320)
+    monitor.history = deque(maxlen=budget.seconds//2+20)
     monitor.start()
     start = time.monotonic()
+    score = None
     status = "agent_error"
     try:
         candidate.run_agent(ws,folder,ticket,budget=budget,session=session)
@@ -117,12 +126,8 @@ def trial(folder, case, inputs, budget):
         status = "check_error"
         log = folder/"check.log"
         outcome = cases.check(ws,script,log)
-        if outcome["passed"]:
-            status = "pass"
-        elif outcome["exit_code"]==1 and not outcome["timed_out"]:
-            expected = {"108":"DA12-001","119":"DA09-009"}.get(case,"DA09-010")
-            if log.read_bytes().rstrip().endswith(("AssertionError: "+expected+" missing behavior").encode()):
-                status = "rejected"
+        score = review.score(case,inputs,outcome,log)
+        status = "pass" if outcome["passed"] else "rejected"
     except (ValueError,OSError,subprocess.SubprocessError) as exc:
         (folder/"failure.txt").write_text(str(exc)[:500])
         diag = folder/"agent-diagnostic.json"
@@ -134,52 +139,106 @@ def trial(folder, case, inputs, budget):
         elapsed = round(time.monotonic()-start,2)
         monitor.close()
     samples,error = monitor.snapshot()
-    return dict(case=case,profile=budget.profile,seconds=elapsed,status=status,
+    if status in ("budget_exhausted","generation_limit"):
+        try:
+            score=review.evaluate(folder,case,inputs,ws)
+        except (ValueError,OSError,subprocess.SubprocessError) as exc:
+            (folder/"review-error.txt").write_text(str(exc)[:500])
+    return dict(case=case,profile=budget.profile,score=score,publishable=False,seconds=elapsed,status=status,
                 passed=status=="pass",calls=session.calls,reserved=session.reserved,
                 monitor_error=error,**metrics(folder,samples))
 
 
 def run(args, root):
+    source = getattr(args,"rescore",None) or getattr(args,"resume",None)
+    rows, saved = [], None
+    if source:
+        source,saved,rows = review.archive(source)
+        args.cases=list(saved["commits"])
+        args.profiles=list(saved["profiles"])
+        args.repeats=saved["repeats"]
     fixtures = {case:cases.inputs(args.repo,case) for case in args.cases}
+    preflight=Path(tempfile.mkdtemp(dir=root,prefix="preflight-")) if saved else root
     for case, inputs in fixtures.items():
-        baseline(root,case,inputs)
+        baseline(preflight,case,inputs)
+    if getattr(args,"rescore",None):
+        return review.rescore(source,root,fixtures,rows)
     if args.check:
         print("Baselines OK",*args.cases)
         return
+    progressive=getattr(args,"progressive",False)
+    notes=schedule.conventions(getattr(args,"conventions",None))
+    if saved:
+        if notes!=saved.get("conventions",{}):
+            raise ValueError("use identical project conventions to resume")
+        if progressive and not saved.get("progressive"):
+            raise ValueError("cannot change the saved budget plan")
+        progressive=saved.get("progressive",False)
     if models.api("ps")["models"]:
         raise ValueError("Ollama occupied, leaving loaded models intact")
     profiles = {key:models.prepare(models.LabBudget(key),args.prepare) for key in args.profiles}
-    save(root/"plan.json",json.dumps(dict(profiles=profiles,version=models.api("version"),
-         commits={k:cases.CASES[k][0] for k in fixtures},repeats=args.repeats,
-         calls=models.LabBudget.calls,tokens=models.LabBudget.tokens,
-         seconds=models.LabBudget.seconds,output=models.LabBudget.output),indent=2))
-    rows = []
-    for rep,case,key in order(args.profiles,args.cases,args.repeats):
-        budget = models.LabBudget(key)
+    version=models.api("version")
+    if saved:
+        if profiles!=saved["profiles"] or version!=saved["version"]:
+            raise ValueError("campaign profile or Ollama version changed")
+        for file in ("results.json","report.md"):
+            if (root/file).is_file():
+                (preflight/file).write_bytes(read_evidence(root/file))
+        summary(root,rows)
+    else:
+        save(root/"plan.json",json.dumps(dict(profiles=profiles,version=version,
+             commits={k:cases.CASES[k][0] for k in fixtures},repeats=args.repeats,
+             calls=12,tokens=24576,seconds=600,output=2048,progressive=progressive,
+             conventions=notes),indent=2))
+    tasks=deque(order(args.profiles,args.cases,args.repeats))
+    suspended=Counter()
+    cooling=bool(rows and rows[-1]["status"]=="resource_pressure")
+    deferred=[]
+    while tasks:
+        task=tasks.popleft()
+        rep,case,key=task
+        batch=schedule.history(rows,task)
+        calls=schedule.next_budget(batch,progressive)
+        if not calls:
+            continue
+        if suspended[key]>=2:
+            deferred.append(task)
+            print("suspended",key,case,flush=True)
+            continue
+        budget=models.LabBudget(key,calls)
+        schedule.stable(root,budget,cooling=cooling)
+        inputs=schedule.prepare(fixtures[case],case,notes,batch[-1] if batch else None)
         with queue.queue_lock(args.state_dir), (args.state_dir/"worker.lock").open("a") as lock:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-            gate = adaptive.resources(root,budget)
+            gate=adaptive.resources(root,budget)
             if gate:
                 raise ValueError("deferred: "+gate)
             if models.api("ps")["models"]:
                 raise ValueError("Ollama occupied, leaving loaded models intact")
             if models.prepare(budget,False)!=profiles[key]:
                 raise ValueError("lab model changed")
-            folder = root/f"{rep}-{case}-{key}"
-            folder.mkdir(mode=0o700)
+            folder=Path(tempfile.mkdtemp(dir=root,prefix=f"{rep}-{case}-{key}-b{calls}-"))
             print(folder.name,flush=True)
             try:
-                row = trial(folder,case,fixtures[case],budget)
+                row=trial(folder,case,inputs,budget)
             finally:
-                context = models.unload(budget)
-        row.update(repeat=rep,observed_context=context)
+                context=models.unload(budget)
+        row.update(repeat=rep,observed_context=context,budget=calls,folder=folder.name)
         if context is not None and context!=budget.context:
             row.update(status="context_mismatch",passed=False)
         rows.append(row)
         summary(root,rows)
         print(json.dumps(row),flush=True)
-        if row["status"] in ("resource_pressure","context_mismatch","check_error"):
+        cooling=row["status"]=="resource_pressure"
+        if cooling:
+            suspended[key]+=1
+            tasks=deque([t for t in tasks if t[2]!=key]+[t for t in tasks if t[2]==key])
+        if row["status"] in ("context_mismatch","check_error"):
             raise ValueError("campaign stopped: "+row["status"])
+        if schedule.next_budget(batch+[row],progressive):
+            tasks.append(task)
+    if deferred:
+        raise ValueError("profiles suspended after repeated pressure, resume later")
 
 
 def main():
@@ -193,16 +252,32 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check",action="store_true",help="Check fixtures and isolation without inference")
     mode.add_argument("--run",action="store_true",help="Run sequential cold trials")
+    mode.add_argument("--rescore",type=Path,help="Read-only replay of edited workspaces without Ollama")
+    mode.add_argument("--resume",type=Path,help="Continue a saved benchmark")
+    parser.add_argument("--progressive",action="store_true",help="12, 24 and 48 calls on eligible failures")
+    parser.add_argument("--conventions",type=Path,help="Local approved JSON notes by case")
     args = parser.parse_args()
     if any(len(set(seq))!=len(seq) for seq in (args.cases,args.profiles)):
         parser.error("duplicate selection")
-    if args.run and not all(shutil.which(t) for t in ("opencode","bwrap")):
+    if (args.run or args.resume) and not all(shutil.which(t) for t in ("opencode","bwrap")):
         parser.error("OpenCode and Bubblewrap required")
     trust.private_directory(args.state_dir)
-    root = Path(tempfile.mkdtemp(dir=args.state_dir,prefix="benchmark-"))
+    if args.resume:
+        root=args.resume.expanduser().absolute()
+        if root.parent!=args.state_dir:
+            parser.error("resume requires the original state directory")
+    else:
+        root=Path(tempfile.mkdtemp(dir=args.state_dir,prefix="review-" if args.rescore else "benchmark-"))
     print(root,flush=True)
     try:
-        run(args,root)
+        trust.private_directory(root)
+        import os
+        fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            run(args,root)
+        finally:
+            os.close(fd)
     except (OSError,ValueError,subprocess.SubprocessError) as exc:
         raise SystemExit(str(exc)) from exc
 

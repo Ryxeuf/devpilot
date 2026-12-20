@@ -118,6 +118,15 @@ class Gateway(BaseHTTPRequestHandler):
                 restrict(obj, self.server.session, metrics, self.server.stage_start)
             from .lab_profiles import LabBudget
             if type(self.server.budget) is LabBudget and self.server.tool_policy:
+                remaining = self.server.session.attempt_call_limit-self.server.session.calls
+                if remaining <= 2:
+                    # No more exploratory calls. Leave the final response for completion.
+                    tools = [t for t in obj.get("tools",[])
+                             if t["function"]["name"] in ("edit","write")]
+                    obj.pop("tools",None)
+                    if remaining and tools:
+                        obj["tools"]=tools
+                    metrics["lab_finalization"]=True
                 obj = dict(obj, model=self.server.budget.alias)
                 metrics["lab_profile"] = self.server.budget.profile
             elif self.server.opencode_enabled and getattr(self.server, "compact_context", False):

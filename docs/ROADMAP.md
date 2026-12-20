@@ -342,3 +342,7 @@ Mesures numériques protégées, reprise textuelle à budget constant et derniè
 ## DA15 — [Comparaison des profils Ollama](DA15.md)
 
 Mesurer six profils à budget égal sur trois tickets historiques et une réparation reconstituée. Conserver le modèle actuel jusqu’aux mesures locales.
+
+## DA15.1 — [Évaluation hors ligne et budgets progressifs](DA15-1.md)
+
+Scores diagnostiques distincts de la validation, reprise persistante des essais, gestion de la pression et conventions de projet facultatives. Réévaluation des sept interruptions à effectuer sur le poste.

@@ -51,7 +51,7 @@ def runtime_limit(psi=_UNSET, host=None):
     return None
 
 
-def wait_agent(proc, timeout, evidence, quota_refused=None):
+def wait_agent(proc, timeout, evidence, quota_refused=None, *, lab=False):
     import json
     import subprocess
     import time
@@ -69,7 +69,7 @@ def wait_agent(proc, timeout, evidence, quota_refused=None):
             psi = pressure()
             host = memory(read(Path("/proc/meminfo")))
             cause = runtime_limit(psi, host)
-            if active.get():
+            if active.get() or lab:
                 if host.get("ram") and host["ram"]["available"] < 6*1024**3:
                     cause = "low_memory"
                 if time.monotonic() >= next_gpu:
