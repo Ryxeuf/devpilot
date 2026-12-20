@@ -141,7 +141,8 @@ def reference_paths(ticket,workspace):
 
 
 def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
-    from .stage_focus import excerpt
+    from .stage_focus import excerpt, mounts
+    bindings = mounts(workspace,ticket,evidence.name.startswith('stage-'))
     preview = excerpt(workspace, ticket) if evidence.name.startswith("stage-") else ""
     executable=shutil.which("opencode")
     if not executable:
@@ -181,6 +182,7 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
             prompt += '\nPrevious attempt feedback (check identifiers or local diagnostic): '+json.dumps(list(feedback))+'. Correct the task in the provided workspace. Do not change tests.'
         if server.staged:
             prompt += preview
+        prompt += ticket.get("_protected_examples", "")
         # Limit regular output files in the sandbox process, not in the host worker.
         boot="import resource\nresource.setrlimit(resource.RLIMIT_FSIZE,(16*1024*1024,16*1024*1024))\n"+BOOT
         argv=["bwrap","--unshare-all","--die-with-parent","--new-session",
@@ -188,7 +190,7 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
               "--symlink","usr/bin","/bin","--proc","/proc","--dev","/dev",
               "--tmpfs","/tmp","--dir","/home","--dir","/agent",
               "--ro-bind",str(Path(executable).resolve()),"/agent/opencode",
-              "--bind",str(workspace),"/workspace","--ro-bind",str(cfg),"/config.json",
+              *bindings,"--ro-bind",str(cfg),"/config.json",
               "--ro-bind",str(relaydir),"/relay","--clearenv","--setenv","HOME","/tmp",
               "--setenv","PATH","/usr/bin","--setenv","XDG_CONFIG_HOME","/tmp/config",
               "--setenv","XDG_DATA_HOME","/tmp/data","--setenv","XDG_CACHE_HOME","/tmp/cache",
@@ -253,7 +255,8 @@ def staged_edit(workspace, evidence, ticket, feedback, budget, session):
                             (session.attempt_token_limit-session.reserved)//budget.output)
             stage = dict(ticket, allowed_paths=[name], objective=(
                 f"Stage {index+1}/2. Implement only the portion in {name}. "
-                f"The other file {paths[1-index]} is read-only in this stage. "
+                f"The other file {paths[1-index]} is mounted read-only. "
+                "Stop after editing the current file. A separate process handles the other file. "
                 f"At most {available} calls left for this stage. Use at most {max(0, available-3)} "
                 "exploratory calls. Save three for editing and finishing. Locate the named "
                 "function in the current file using the line hints below. Avoid unrelated files. "
@@ -290,10 +293,17 @@ def run_candidate(ticket,worktree, *, validate_checks=False, evidence=None, feed
     copy_workspace(worktree,workspace,projected)
     from .generation_recovery import GUIDANCE
     from .adaptive import active
-    if policy is not None and budget and (GUIDANCE in feedback or active.get()) and len(allowed) == 2:
-        staged_edit(workspace, evidence, ticket, feedback, budget, session)
+    staged = policy is not None and budget and (GUIDANCE in feedback or active.get()) and len(allowed) == 2
+    agent_ticket = ticket
+    if policy is not None and (staged or feedback):
+        from .stage_focus import scenarios
+        examples = scenarios(workspace, ticket, policy, (active.get() or {}).get("checks"))
+        if examples:
+            agent_ticket = dict(ticket, _protected_examples=examples)
+    if staged:
+        staged_edit(workspace, evidence, agent_ticket, feedback, budget, session)
     else:
-        run_agent(workspace,evidence,ticket,feedback,budget,**({"session":session} if session is not None else {}))
+        run_agent(workspace,evidence,agent_ticket,feedback,budget,**({"session":session} if session is not None else {}))
     after=manifest(workspace)
     changed=changes(projected,after,allowed)
     if manifest(worktree,skip_git=True)!=before:
