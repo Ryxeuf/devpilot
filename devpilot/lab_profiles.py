@@ -19,12 +19,20 @@ PROFILES = {
 @dataclass(frozen=True)
 class LabBudget:
     profile: str
-    calls = 12
-    tokens = 24576
+    calls: int = 12
     output = 2048
-    seconds = 600
+
+    @property
+    def tokens(self):
+        return self.calls*self.output
+
+    @property
+    def seconds(self):
+        return {12:600,24:1200,48:2700}[self.calls]
 
     def __post_init__(self):
+        if type(self.calls) is not int or self.calls not in (12,24,48):
+            raise ValueError("invalid laboratory budget")
         if self.profile not in PROFILES:
             raise ValueError("unknown laboratory profile")
 
