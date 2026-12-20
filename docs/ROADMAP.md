@@ -318,3 +318,5 @@ rejeu. Le run réel reste à requalifier localement avec retry-generation.
 Voir [DA10](DA10.md). Observer séparément les refus, les autorisations et les
 livraisons. Conserver les dix tickets de référence et mesurer le résultat
 après reprise sur les six restants. Cible de huit livraisons, non mesurée.
+
+DA10.1 — Voir [DA10](DA10.md) pour les étapes OpenCode avec texte avant outil et la qualification des reprises Archipel 98, 100 et 101.
