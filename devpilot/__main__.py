@@ -36,7 +36,7 @@ def main():
     review.add_argument("--decision",required=True,choices=("approved","rejected"))
     review.add_argument("--note",required=True)
     queue=sub.add_parser("queue")
-    queue.add_argument("action",choices=("sync","list","authorize","next","drain","recover","retry","retry-new-base","retry-budget","retry-generation","retry-stage","generation-report","restart-failed","history"))
+    queue.add_argument("action",choices=("sync","list","authorize","next","drain","recover","retry","retry-new-base","retry-budget","retry-generation","retry-stage","adaptive-enable","adaptive-disable","adaptive-report","adaptive-future-on","adaptive-future-off","generation-report","restart-failed","history"))
     queue.add_argument("--state-dir",required=True,type=state_path)
     queue.add_argument("--number",type=int)
     queue.add_argument("--digest")
@@ -182,6 +182,15 @@ def main():
             elif args.action=="restart-failed":
                 from .retry import restart_failed
                 result=restart_failed(args.state_dir,args.number,args.previous_run,args.digest,guidance=args.diagnostic)
+            elif args.action in ("adaptive-future-on","adaptive-future-off"):
+                from .adaptive import future
+                result=future(args.state_dir,args.action=="adaptive-future-on")
+            elif args.action=="adaptive-report":
+                from .adaptive import report
+                result=report(args.state_dir)
+            elif args.action in ("adaptive-enable","adaptive-disable"):
+                from .adaptive import configure
+                result=configure(args.state_dir,args.number,args.previous_run,args.digest,args.action=="adaptive-enable")
             elif args.action=="retry-stage":
                 from .stage_recovery import authorize
                 result=authorize(args.state_dir,args.number,args.previous_run,args.digest)

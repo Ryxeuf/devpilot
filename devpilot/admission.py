@@ -55,6 +55,8 @@ def wait_agent(proc, timeout, evidence, quota_refused=None):
     import json
     import subprocess
     import time
+    from .adaptive import active
+    next_gpu = 0
     streak = 0
     end = time.monotonic() + timeout
     while True:
@@ -67,6 +69,14 @@ def wait_agent(proc, timeout, evidence, quota_refused=None):
             psi = pressure()
             host = memory(read(Path("/proc/meminfo")))
             cause = runtime_limit(psi, host)
+            if active.get():
+                if host.get("ram") and host["ram"]["available"] < 6*1024**3:
+                    cause = "low_memory"
+                if time.monotonic() >= next_gpu:
+                    next_gpu = time.monotonic()+10
+                    device = (gpu() or [{}])[0]
+                    if (device.get("temperature") or 0)>=82:
+                        cause = "gpu_temperature"
             streak = streak + 1 if cause == "memory_stall" else 0
             with (evidence/"memory.jsonl").open("a", encoding="utf-8") as log:
                 log.write(json.dumps(dict(ts=time.time(), psi_full_avg10=psi,

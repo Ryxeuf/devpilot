@@ -268,7 +268,7 @@ def archive(root,row,automatic_error):
     return data
 
 
-def verify_archive(state, row, previous, *, stage_review=False):
+def verify_archive(state, row, previous, *, stage_review=False, adaptive_review=False):
     root = Path(state).resolve()
     with closing(sqlite3.connect((root/"queue.sqlite3").as_uri()+"?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
@@ -294,7 +294,7 @@ def verify_archive(state, row, previous, *, stage_review=False):
     if stage_review and (link or not reserved or row["status"] != "failed"):
         raise ValueError("stage review requires one failed recovery")
     if reserved is not None and (row.get("reservation") != reserved or row.get("run_id") != reserved
-                                or (not stage_review and row["status"] not in ("validated", "delivery_isolated", "done"))):
+                                or (not (adaptive_review and row["status"] in ("failed","rejected")) and not stage_review and row["status"] not in ("validated", "delivery_isolated", "done"))):
         raise ValueError("budget recovery reservation already consumed")
     if reserved is None and (row.get("reservation") or row.get("run_id")):
         raise ValueError("unreserved budget recovery")

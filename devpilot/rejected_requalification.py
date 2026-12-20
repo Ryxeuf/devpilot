@@ -106,7 +106,12 @@ def verify_archive(state,row,previous):
     if not path.is_file():
         return
     from .budget_recovery import verify_archive as verify_budget_archive
-    verify_budget_archive(state,row,previous)
+    from .adaptive import verify
+    origin = verify(root,row,previous)
+    if origin:
+        verify_budget_archive(state,*origin,adaptive_review=True)
+    else:
+        verify_budget_archive(state,row,previous)
     with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True)) as db:
         db.row_factory=sqlite3.Row
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='rejected_requalifications' AND type='table'").fetchone():

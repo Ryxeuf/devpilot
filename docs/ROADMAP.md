@@ -324,3 +324,7 @@ DA10.1 — Voir [DA10](DA10.md) pour les étapes OpenCode avec texte avant outil
 DA10.2 — [Budget multifichier et reprise manuelle bornée](DA10.md). Qualifier Archipel 100 avant 101 pour préserver la base Git du run interrompu.
 
 DA10.3 — [Contexte par fichier et outils disponibles en fin d’étape](DA10.md). Qualification sur Archipel 101 sans augmentation du budget.
+
+## DA11 — [Reprise automatique sous plafonds matériels](DA11.md)
+
+Activation locale, historique persistant, reprise par fichier, contrôle de stagnation et suivi des niveaux. Qualification des tickets 100 et 101 attendue sur le poste.

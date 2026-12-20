@@ -75,6 +75,12 @@ def snapshot(root):
     service=optional_file(root,["service-status.json"])
     service=json.loads(service) if service else {"status":"never_run"}
     backlog=rows(root,"queue.sqlite3","queue","SELECT number,priority,deps,status,COALESCE(run_id,CASE WHEN status='running' THEN reservation END) AS run_id,base,payload FROM queue ORDER BY priority DESC,number LIMIT ?",(LIMIT,))
+    plans=rows(root,"queue.sqlite3","adaptive_targets","SELECT number,status,enabled FROM adaptive_targets LIMIT ?",(LIMIT,))
+    levels=rows(root,"queue.sqlite3","adaptive_steps","SELECT number,ordinal,level FROM adaptive_steps ORDER BY ordinal DESC LIMIT ?",(LIMIT*3,))
+    for row in backlog:
+        target=next((x for x in plans if x["number"]==row["number"]),None)
+        if target:
+            row["adaptive"]=dict(target,**next((x for x in levels if x["number"]==row["number"]),{}))
     runs=rows(root,"runs.sqlite3","runs","SELECT id,ticket_id,status,started_at,finished_at FROM runs ORDER BY started_at DESC LIMIT ?",(LIMIT,))
     reviews=rows(root,"runs.sqlite3","reviews","SELECT run_id,decision FROM reviews LIMIT ?",(LIMIT,))
     decisions={row["run_id"]:row["decision"] for row in reviews}
@@ -110,6 +116,14 @@ def run_detail(root,run_id):
     from .agent_diagnostics import summarize, classify, transport_summary
     for attempt in range(1,4):
         parts=["runs",run_id,f"attempt-{attempt:02d}"]
+        for stage in ("stage-01","stage-02"):
+            stage_events=optional_file(root,parts+[stage,"agent-events.jsonl"])
+            if stage_events is not None:
+                counts=summarize(stage_events)
+                counts.update(transport_summary(optional_file(root,parts+[stage,"metrics.jsonl"]) or ""))
+                data["evidence"][f"Tentative {attempt} · {stage}"]=json.dumps(counts,indent=2)
+        if optional_file(root,parts+["restored.json"]) is not None:
+            data["evidence"][f"Tentative {attempt} · reprise"]="Premier fichier restauré, validation globale requise."
         raw=optional_file(root,parts+["agent-events.jsonl"])
         if raw is None:
             continue

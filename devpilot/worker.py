@@ -138,6 +138,9 @@ def run_once(ticket, repo, base, state_dir, agent='simulated', *, allow_experime
                 if agent=='opencode':
                     if retry_context is not None:
                         event('retry_context',**retry_context)
+                    from .adaptive import active
+                    if active.get():
+                        event("adaptive_retry",level=active.get()["level"],reason=active.get()["reason"])
                     from .repair import execute
                     result=execute(ticket,worktree,validate_checks,event,budget=budget,**({'policy':policy} if policy is not None else {}),**({'initial_feedback':(retry_context['diagnostic'],)} if retry_context is not None else {}))
                     event('agent_finished',**result)

@@ -228,10 +228,19 @@ def staged_edit(workspace, evidence, ticket, feedback, budget, session):
     from .streaming import Session
     if session is None:
         session = Session(budget.calls, budget.tokens, budget.seconds)
+    from .adaptive import active
+    plan = active.get()
     paths = ticket["allowed_paths"]
     ceilings = session.attempt_call_limit, session.attempt_token_limit
     try:
         for index, name in enumerate(paths):
+            if index == 0 and plan and plan["checkpoint"]:
+                from .adaptive_proof import restore
+                before = manifest(workspace)
+                restore(evidence.parents[2],plan,workspace,name)
+                changes(before,manifest(workspace),{name})
+                (evidence/"restored.json").write_text(json.dumps(plan["checkpoint"]))
+                continue
             if index == 0:
                 session.attempt_call_limit = (session.calls + ceilings[0]) // 2
                 session.attempt_token_limit = (session.reserved + ceilings[1]) // 2
@@ -277,7 +286,8 @@ def run_candidate(ticket,worktree, *, validate_checks=False, evidence=None, feed
     workspace=evidence/"workspace"
     copy_workspace(worktree,workspace,projected)
     from .generation_recovery import GUIDANCE
-    if policy is not None and budget and GUIDANCE in feedback and len(allowed) == 2:
+    from .adaptive import active
+    if policy is not None and budget and (GUIDANCE in feedback or active.get()) and len(allowed) == 2:
         staged_edit(workspace, evidence, ticket, feedback, budget, session)
     else:
         run_agent(workspace,evidence,ticket,feedback,budget,**({"session":session} if session is not None else {}))

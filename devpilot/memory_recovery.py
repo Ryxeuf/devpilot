@@ -58,7 +58,8 @@ def advance(state, *, automatic):
             return dict(status='deferred', reason='memory_cooldown',
                         number=event['number'], earliest=event['resume'])
         row = db.execute("SELECT * FROM queue WHERE number=?", (event['number'],)).fetchone()
-        eligible = (automatic and event['retry'] and row and row['status']=='failed'
+        from .adaptive import enabled
+        eligible = (automatic and not (row and enabled(db,row)) and event['retry'] and row and row['status']=='failed'
                     and row['run_id']==event['run'] and row['digest']==event['digest']
                     and row['base']==event['base'] and row['policy_path']
                     and Path(row['policy_path']).parent.parent ==

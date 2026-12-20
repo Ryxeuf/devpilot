@@ -34,7 +34,8 @@ def advance(state):
             return None
         row = db.execute("""SELECT q.* FROM queue q JOIN generation_events g
             ON q.number=g.number AND q.digest=g.digest AND q.run_id=g.run
-            WHERE g.consumed=0 AND q.status='failed' AND q.reservation=g.run
+            WHERE NOT EXISTS (SELECT 1 FROM adaptive_targets a WHERE a.number=q.number AND a.digest=q.digest AND a.enabled=1)
+            AND g.consumed=0 AND q.status='failed' AND q.reservation=g.run
             ORDER BY q.priority DESC,q.number LIMIT 1""").fetchone()
         if not row:
             return None
