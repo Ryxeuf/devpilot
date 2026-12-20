@@ -322,3 +322,5 @@ après reprise sur les six restants. Cible de huit livraisons, non mesurée.
 DA10.1 — Voir [DA10](DA10.md) pour les étapes OpenCode avec texte avant outil et la qualification des reprises Archipel 98, 100 et 101.
 
 DA10.2 — [Budget multifichier et reprise manuelle bornée](DA10.md). Qualifier Archipel 100 avant 101 pour préserver la base Git du run interrompu.
+
+DA10.3 — [Contexte par fichier et outils disponibles en fin d’étape](DA10.md). Qualification sur Archipel 101 sans augmentation du budget.

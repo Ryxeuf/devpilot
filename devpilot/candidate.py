@@ -141,6 +141,8 @@ def reference_paths(ticket,workspace):
 
 
 def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
+    from .stage_focus import excerpt
+    preview = excerpt(workspace, ticket) if evidence.name.startswith("stage-") else ""
     executable=shutil.which("opencode")
     if not executable:
         raise ValueError("opencode not found")
@@ -163,6 +165,9 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
         server=GatewayServer(relaydir/"relay.sock",live_enabled=True,metrics_path=evidence/"metrics.jsonl",
                              opencode_enabled=True,tool_policy=WRITE,budget=budget,session=session)
         server.compact_context = compact
+        server.staged = evidence.name.startswith("stage-")
+        if server.staged:
+            server.stage_start = server.session.calls
         thread=threading.Thread(target=server.serve_forever,daemon=True)
         thread.start()
         prompt="Modify only these existing files: "+json.dumps(ticket["allowed_paths"])+". Do not execute commands. Task: "+ticket["objective"]+"\nAcceptance criteria: "+json.dumps(ticket["acceptance_criteria"],ensure_ascii=True)
@@ -170,10 +175,12 @@ def run_agent(workspace,evidence,ticket,feedback=(),budget=None,session=None):
         references=reference_paths(ticket,workspace)
         if references:
             prompt += "\nRead-only references relative to /workspace. Use these exact paths if needed: "+json.dumps(references)
-        if evidence.name.startswith("stage-"):
+        if server.staged:
             prompt += "\nComplete this stage only. Use the current workspace, including prior stage changes."
         if feedback:
             prompt += '\nPrevious attempt feedback (check identifiers or local diagnostic): '+json.dumps(list(feedback))+'. Correct the task in the provided workspace. Do not change tests.'
+        if server.staged:
+            prompt += preview
         # Limit regular output files in the sandbox process, not in the host worker.
         boot="import resource\nresource.setrlimit(resource.RLIMIT_FSIZE,(16*1024*1024,16*1024*1024))\n"+BOOT
         argv=["bwrap","--unshare-all","--die-with-parent","--new-session",
